@@ -474,7 +474,6 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 			return
 		}
 		tr := &tracks[i]
-		canPlay := a.canPlayTrack(*tr)
 		playing := cur != nil && cur.ID == tr.ID
 		selected := batch && a.batch.selected[tr.ID]
 		row := ui.ButtonBase(c.Key(tr.ID)).Height(54).PaddingX(12).Gap(14).Radius(14).AlignItems(ui.Center).FocusRing(false).Label(tr.Name)
@@ -509,7 +508,7 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 			shift += 10 * (1 - shown)
 		}
 		row.Translate(0, shift)
-		if !canPlay {
+		if !tr.Playable() {
 			shown *= 0.42
 		}
 		if shown < 1 {
@@ -526,19 +525,16 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 					a.nowPlayingBars(c)
 					return
 				}
-				a.indexOrPlay(c, row, i+1, hovered && canPlay, p.text, p.faint)
+				a.indexOrPlay(c, row, i+1, hovered && tr.Playable(), p.text, p.faint)
 			})
 			if covers {
-				if tr.Album.PicURL == "" && a.route.page == pageSearch {
-					a.fillSearchCover(*tr)
-				}
 				grown := float32(1)
 				if hovered {
 					grown = 1.08
 				}
 				a.trackCover(c, tr, 96, 38, 8).AnimatePose(ui.Pose{Scale: grown}, ui.Snappy)
 			}
-			ui.Column(c).Grow(3).Basis(0).MinWidth(0).Clip().Gap(3).Children(func() {
+			ui.Column(c).Grow(3).Basis(0).MinWidth(0).Gap(3).Children(func() {
 				name := p.text
 				if playing {
 					name = p.accent
@@ -549,7 +545,10 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 				}
 				ui.RichText(c, spans...).FontSize(14).SingleLine()
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					if tr.RequiresVIP() {
+					if tr.Explicit() {
+						explicitBadge(c, p.muted, p.bg, 13)
+					}
+					if !tr.Playable() {
 						ui.Text(c, "VIP").FontSize(9).FontWeight(800).TextColor(p.accent).Padding(0, 4).Radius(3).Border(1, p.accent.Alpha(0.6))
 					}
 					if batch {
@@ -557,38 +556,27 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 					} else {
 						a.artistLinks(c, tr, p.muted, p.text).FontSize(12.5).SingleLine().Shrink(1).MinWidth(0)
 					}
-					// Source badges explain a merged result. A platform-scoped search
-					// already identifies its source in the search control.
-					if a.route.page == pageSearch && a.route.platform == "" {
-						for _, ref := range searchTrackSources(*tr) {
-							ui.Text(c, ref.Platform).FontSize(9).FontWeight(700).Padding(1, 4).Radius(3).Shrink(0).TextColor(p.accent).Background(p.accent.Alpha(0.12)).Tooltip(platformName(ref.Platform))
-						}
-					}
 					if tr.Reason != "" {
 						ui.Text(c, tr.Reason).FontSize(10.5).FontWeight(600).TextColor(p.accent).Padding(1, 6).Radius(999).Background(p.accent.Alpha(0.1)).SingleLine()
 					}
 				})
 			})
 			if wide {
-				// As quiet as the artists under the title, brightening only
-				// under its own pointer rather than with the whole song row.
-				clickable := !batch && tr.Album.Name != "" && (tr.Album.ID > 0 || tr.Source != nil)
-				album := ui.ButtonBase(c.Key("album")).Grow(2).Basis(0).MinWidth(0).Justify(ui.Start).FocusRing(false).Label(tr.Album.Name)
-				if clickable {
-					album.Cursor(ui.CursorPointer)
-				}
+				// As quiet as the artists under the title, a column of the
+				// list rather than a word floating in it; brighter as the row
+				// is looked at.
 				shade := p.muted.Alpha(0.85)
-				if album.Hovered() {
+				if hovered {
 					shade = p.text.Alpha(0.85)
 				}
-				album.Children(func() { ui.Text(c, tr.Album.Name).FontSize(12.5).TextColor(shade).SingleLine() })
-				if clickable && album.Clicked() {
-					if tr.Album.ID > 0 {
-						a.openPage(route{page: pageAlbum, id: tr.Album.ID})
-					} else if tr.Source != nil {
-						openSourceAlbum(a, *tr)
+				album := ui.RichText(c).Grow(2).Basis(0).MinWidth(0).FontSize(12.5).TextColor(shade).SingleLine()
+				album.Children(func() {
+					if batch || tr.Album.ID == 0 {
+						ui.Text(c, tr.Album.Name)
+					} else {
+						a.link(c.Key("album"), tr.Album.Name, shade, p.text, route{page: pageAlbum, id: tr.Album.ID})
 					}
-				}
+				})
 			}
 			// A liked song's heart shows; the others' as the pointer is on them.
 			// A downloaded song, NetEase's still, has one too (1.3.10); a
@@ -602,23 +590,34 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 			}
 			ui.Text(c, clock(tr.Length())).FontSize(12.5).FontFeatures("tnum").TextColor(p.faint).Width(44).TextAlign(ui.End)
 		})
-		if batch && row.Clicked() {
-			a.toggleBatch(tr.ID)
-		} else if !batch && row.DoubleClicked() {
-			search := a.route.page == pageSearch
-			play := func() {
-				if search {
-					a.pl.PlayNow(tracks[i])
-				} else {
-					a.playPicked(tracks, i)
-				}
-			}
-			if canPlay {
-				play()
-			} else {
-				a.playGrey(tracks, i, play)
+		if row.Clicked() {
+			switch {
+			case batch:
+				a.toggleBatch(tr.ID)
+			case tr.Playable() && a.route.page == pageSearch:
+				// A song searched for joins what plays, after the one
+				// playing, rather than the results replacing the queue.
+				a.pl.PlayNow(*tr)
+			case tr.Playable():
+				a.playPicked(tracks, i)
+			default:
+				// Grey, as it came: it may play now, a membership renewed.
+				search := a.route.page == pageSearch
+				a.playGrey(tracks, i, func() {
+					if search {
+						a.pl.PlayNow(tracks[i])
+					} else {
+						a.playPicked(tracks, i)
+					}
+				})
 			}
 		}
+	}
+	// Come back to, the list shows where it was left, once its rows are
+	// there again (nav_keep.go).
+	if r := a.keepRow; r > 0 && r < rows {
+		a.trackList.ScrollTo(r, ui.Start)
+		a.keepRow = 0
 	}
 	// The header stays as the rows under it switch between the songs and
 	// the grid, those coming sliding in from the side of their button.
@@ -644,8 +643,12 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 			a.albumGridLine(c, i-1, cols, groups, tracks)
 		})
 	}).Grow(1).Padding(top+pageGap, pagePad-12, listBottom+32, pagePad-12).ScrollbarInsets(top, 0, listBottom, 0)
-	// Navigation and floating-button glides share the same viewport state.
-	list.TrackScroll(&a.pageScroll)
+	// Only while it glides (listFloats): kept always, the offset it wrote
+	// put the list a pixel off its rows where it was built again, as Now
+	// Playing closed over it. A glide starts from where the list shows.
+	if a.listScroll.Scrolling() {
+		list.TrackScroll(&a.listScroll)
+	}
 	a.listBox = list.LayoutBounds()
 	a.listFloats(c, listBottom, grid)
 }

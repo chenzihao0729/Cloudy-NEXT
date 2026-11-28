@@ -47,6 +47,7 @@ func (a *app) view(c *ui.Context) {
 	t.Font = a.fontFamily()
 	c.SetTheme(&t)
 	a.zoom(c)
+	a.revealFrame(c)
 
 	a.shortcuts(c)
 	a.syncThumbs()
@@ -129,6 +130,8 @@ func (a *app) view(c *ui.Context) {
 	a.stylePickerDialog(c)
 	a.deletePlaylistDialog(c)
 	a.downloadDeleteDialog(c)
+	a.downloadConfirmDialog(c)
+	a.cloudDeleteDialog(c)
 	a.settingsPanel(c)
 	a.privateMessagesPanel(c)
 	a.globalGlassDialog(c)
@@ -137,11 +140,13 @@ func (a *app) view(c *ui.Context) {
 	a.accentDialog(c)
 	a.updateDialog(c)
 	a.whatsNewDialog(c)
+	a.supportCodeDialog(c)
+	a.supportWallDialog(c)
 	a.shortcutEditorDialog(c)
 	a.fontPickerDialog(c)
-	a.sourceLogsDialog(c)
 	a.effectsDialog(c)
 	a.lyricDownloadDialog(c)
+	a.songRecognitionDialog(c)
 	a.menuOverlay(c)
 	a.downloadQueueDialog(c)
 	a.uploadQueueDialog(c)
@@ -330,7 +335,9 @@ func (a *app) open(r route) {
 		return
 	}
 	a.pushHistory(a.route)
-	a.forward, a.forwardScroll = nil, nil
+	a.forward = nil
+	a.keepPage()
+	a.keepRow = 0
 	a.show(r)
 }
 
@@ -357,7 +364,6 @@ func (a *app) show(r route) {
 	a.route = r
 	if r.page == pageSearch {
 		a.query, a.searched = r.query, r
-		a.searchPlatform = r.platform
 	}
 	a.seePage(r)
 	a.load(r)
@@ -379,10 +385,6 @@ func (a *app) load(r route) {
 		a.loadSearch(r, false)
 	case pageArtist:
 		a.loadArtist(r.id)
-	case pageQQArtist:
-		a.loadQQArtist(r, false)
-	case pageQQAlbum:
-		a.loadQQAlbum(r)
 	case pageAlbum:
 		a.loadAlbum(r.id)
 	case pageUser:
@@ -431,13 +433,14 @@ func (a *app) back() {
 		return
 	}
 	a.forward = append(a.forward, a.route)
-	a.forwardScroll = append(a.forwardScroll, a.pageScroll.Y)
+	// Kept while the page gone back to is still in the history, which the
+	// keeps of pages no longer to be gone to are dropped by.
+	a.keepPage()
 	r := a.history[len(a.history)-1]
 	a.history = a.history[:len(a.history)-1]
-	a.restoreY = a.historyScroll[len(a.historyScroll)-1]
-	a.historyScroll = a.historyScroll[:len(a.historyScroll)-1]
 	a.flyBack(r)
 	a.show(r)
+	a.restorePage(r)
 	a.pageDir = -1
 }
 
@@ -448,12 +451,12 @@ func (a *app) goForward() {
 		return
 	}
 	a.pushHistory(a.route)
+	a.keepPage()
 	r := a.forward[len(a.forward)-1]
 	a.forward = a.forward[:len(a.forward)-1]
-	a.restoreY = a.forwardScroll[len(a.forwardScroll)-1]
-	a.forwardScroll = a.forwardScroll[:len(a.forwardScroll)-1]
 	a.nowPlaying = false
 	a.show(r)
+	a.restorePage(r)
 	a.pageDir = 1
 }
 
@@ -624,6 +627,26 @@ func edgeShown(el ui.Element, under bool) float32 {
 	return el.AnimateTo("shown", target, ui.Animation{Duration: 180 * time.Millisecond})
 }
 
+// topVeilIdle is how much of the edge over the top shows at rest with
+// TopVeil, over a page with a cover behind the strip (PR #40, mengzi0771).
+const topVeilIdle = 0.5
+
+// topShade returns how much of the scroll edge over el shows: all of it once
+// content is under the bar; at rest, with TopVeil, a veil of it over a page
+// whose cover's colors are behind the strip, where the window's own buttons
+// would read against them otherwise (#35); none over a page of the plain
+// color. Without TopVeil it is edgeShown.
+func (a *app) topShade(el ui.Element) float32 {
+	target := float32(0)
+	switch {
+	case a.underTop:
+		target = 1
+	case a.settings.TopVeil && a.pageArt() != "":
+		target = topVeilIdle
+	}
+	return el.AnimateTo("shown", target, ui.Animation{Duration: 180 * time.Millisecond})
+}
+
 // pageTop is the strip over the top of a page, what scrolls under it frosted
 // as macOS 26's hard scroll edge does, or, beside a bar of glass that floats,
 // fading away from it, as the soft one does, with no line across the window:
@@ -631,27 +654,28 @@ func edgeShown(el ui.Element, under bool) float32 {
 // back to.
 func (a *app) pageTop(c *ui.Context, foreground float32) {
 	top, _ := a.insets(c)
-	if a.settings.mainGlass() {
+	if a.settings.mainGlass() && !a.settings.TopVeil {
 		// The fade lays the page's plain color over what scrolls under the
-		// top, which over the cover's colors shows as a pale band: none.
+		// top, which over the cover's colors shows as a pale band: none,
+		// unless the listener asked for the veil (TopVeil, PR #40).
 		ui.Box(c.Key("top-drag")).Absolute().Top(0).Left(0).Right(0).Height(top).DragWindow()
-	} else if a.settings.barFloats() {
+	} else if a.settings.mainGlass() || a.settings.barFloats() {
 		edge := ui.Box(c.Key("top-edge")).Absolute().Top(0).Left(0).Right(0).Height(top + 24).PassThrough()
 		edge.Material(glass.ScrollEdge{Background: a.pal.bg})
-		edge.Opacity(edgeShown(edge, a.underTop))
+		edge.Opacity(a.topShade(edge))
 		ui.Box(c.Key("top-drag")).Absolute().Top(0).Left(0).Right(0).Height(top).DragWindow()
 	} else {
 		edge := ui.Box(c.Key("top-edge")).Absolute().Top(0).Left(0).Right(0).Height(top).DragWindow().
 			Material(glass.ScrollEdge{Hard: true, Background: a.pal.bg})
-		edge.Opacity(edgeShown(edge, a.underTop))
+		edge.Opacity(a.topShade(edge))
 	}
 	// The settings, left of the window's own buttons, where apps keep them;
 	// the mini window beside them, at any width (PR #11, kept in 1.3.2).
 	ui.Row(c.Key("top-settings")).Absolute().Top(0).Right(c.TitleBar().Right + 10).Height(topBar(c)).Gap(4).AlignItems(ui.Center).Opacity(foreground).Children(func() {
-		if iconButton(c.Key("mini"), iconMiniWin, 17, a.pal.muted, "迷你窗口").Tooltip("迷你窗口").Clicked() {
+		if iconButton(c.Key("mini"), iconMiniWin, 17, a.pal.muted, "迷你窗口").Clicked() {
 			a.showMini()
 		}
-		gear := iconButton(c.Key("settings"), iconSettings, 17, a.pal.muted, "设置").Tooltip("设置")
+		gear := iconButton(c.Key("settings"), iconSettings, 17, a.pal.muted, "设置")
 		a.mk.gear = gear.Bounds()
 		if gear.Clicked() {
 			a.growFrom("settings", gear, 14)
@@ -680,7 +704,7 @@ func (a *app) content(c *ui.Context, foreground float32) {
 	// list, as a page's tabs in its header, opens it as the list builds.
 	if a.scrolled != a.route {
 		a.trackList, a.pageScroll, a.scrolled = ui.ListState{}, ui.ScrollState{}, a.route
-		a.listLocate = -1
+		a.listScroll, a.listLocate = ui.ScrollState{}, -1
 		a.pageScroll.Y, a.restoreY = a.restoreY, 0
 	}
 	a.headAt = ui.Rect{}
@@ -718,10 +742,6 @@ func (a *app) content(c *ui.Context, foreground float32) {
 			a.fmPage(c)
 		case pageArtist:
 			a.artistPage(c)
-		case pageQQArtist:
-			a.qqArtistPage(c)
-		case pageQQAlbum:
-			a.qqAlbumPage(c)
 		case pageAlbum:
 			a.albumPage(c)
 		case pageUser:
@@ -753,11 +773,7 @@ func (a *app) content(c *ui.Context, foreground float32) {
 func (a *app) centered(c *ui.Context, err string, retry func()) {
 	top, bottom := a.insets(c)
 	ui.Column(c).Grow(1).Padding(top, 0, bottom, 0).Center().Gap(12).Children(func() {
-		if a.route.page == pageRecent {
-			ui.Image(c, roundIcon()).Size(96, 96).Fit(ui.Cover)
-		} else {
-			mascotView(c, 96)
-		}
+		mascotView(c, 96)
 		ui.Text(c, err).TextColor(a.pal.muted).FontSize(13)
 		if retry != nil && ui.Button(c, "重试").Clicked() {
 			retry()
@@ -829,7 +845,7 @@ func (a *app) loadPlaylist(id int64, thenPlay bool) {
 	}
 	if pl := a.playlists[id]; pl != nil {
 		if thenPlay {
-			a.pl.PlayQueue(pl.Tracks, a.firstPlayable(pl.Tracks))
+			a.pl.PlayQueue(pl.Tracks, firstPlayable(pl.Tracks))
 		}
 		if thenPlay || time.Since(a.playlistAt[id]) < personalRefreshGap {
 			return
@@ -865,9 +881,9 @@ func (a *app) say(what, msg string) {
 	a.toast, a.toastAs = msg, "state:"+what
 }
 
-func (a *app) firstPlayable(tracks []netease.Track) int {
+func firstPlayable(tracks []netease.Track) int {
 	for i := range tracks {
-		if a.canPlayTrack(tracks[i]) {
+		if tracks[i].Playable() {
 			return i
 		}
 	}
@@ -890,6 +906,6 @@ func (a *app) playlistAnswered(gen int, id int64, pl *netease.Playlist, err erro
 	}
 	a.playlistAt[id] = time.Now()
 	if thenPlay {
-		a.pl.PlayQueue(pl.Tracks, a.firstPlayable(pl.Tracks))
+		a.pl.PlayQueue(pl.Tracks, firstPlayable(pl.Tracks))
 	}
 }

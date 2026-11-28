@@ -1,21 +1,20 @@
 {
-  "name": "Cloudy-NEXT",
-  "identifier": "io.github.chenzihao0729.cloudy-next",
-  "slug": "cloudy-next",
-  "icon": "resources/amicon.png",
-  "version": "1.4.0",
+  "name": "Cloudy",
+  "identifier": "io.github.nya-owo.cloud-nya",
+  "slug": "cloudy",
+  "version": "1.4.1",
   "out": "build",
   "fileAssociations": [
     { "ext": ["mp3"], "name": "MP3 音频", "mimeType": "audio/mpeg", "role": "Viewer" },
     { "ext": ["flac"], "name": "FLAC 音频", "mimeType": "audio/flac", "role": "Viewer" }
   ],
   "updates": {
-    "publicKey": "POUQn0/6GhhucsSS9a986xzpw8aX/sK00kbmP1UMK1Q=",
-    "privateKey": "~/.cloudy-next/update-keys/mygo-update.key",
-    "github": "chenzihao0729/Cloudy-NEXT",
+    "publicKey": "F3Su/2E+0t0xrBajRl0Ial0MP4+CxMihdafm/ujNAZg=",
+    "github": "nya-owo/cloudy",
     "deltas": 0
   },
   "macos": {
+    "icon": "icon/AppIcon.icon",
     "minimumSystemVersion": "13.0"
   },
   "linux": {

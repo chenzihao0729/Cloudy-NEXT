@@ -47,7 +47,7 @@ func (a *app) applyGlobalKeys() {
 	}
 	a.keys.held, a.keys.taken = nil, 0
 	a.keys.bound = map[string]string{}
-	if !a.settings.GlobalKeys {
+	if isolatedProfile || !a.settings.GlobalKeys {
 		return
 	}
 	for _, k := range shortcutActions {
@@ -186,7 +186,7 @@ func (a *app) sleepRow(c *ui.Context, row func(string, string, func())) {
 				chosen = s.label
 			}
 		}
-		if a.paneSelect(c.Key("sleep"), "定时关闭", &chosen, labels) {
+		if a.valueSelect(c.Key("sleep"), "定时关闭", &chosen, labels) {
 			for _, s := range sleepChoices {
 				if s.label == chosen {
 					a.setSleep(s.minutes)

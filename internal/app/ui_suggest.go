@@ -106,6 +106,7 @@ func (a *app) searchField(c *ui.Context) {
 		a.searchPlatformPicker(c)
 		in := ui.TextInputBase(c.Key("search"), &a.query).Bind(&a.searchBox).FocusBind(&a.searchFocus, "input").Grow(1).MinWidth(0).
 			Placeholder("搜索歌曲、歌手、播客").FontSize(13).Label("搜索")
+		a.songRecognitionButton(c)
 		q := strings.TrimSpace(a.query)
 		s := &a.suggestions
 		focused := in.Focused()
