@@ -47,4 +47,9 @@ func (a *app) restorePage(r route) {
 	k := a.keeps[i]
 	a.plView = plView{route: r, query: k.query, sort: k.sort, album: k.album, indexOpen: k.indexOpen, indexQuery: k.indexQuery}
 	a.restoreY, a.keepRow = k.pageY, k.row
+	// Search results already publish their exact viewport offset. Re-scrolling
+	// to the first visible row loses their partial row and header offset.
+	if r.page == pageSearch {
+		a.keepRow = 0
+	}
 }
