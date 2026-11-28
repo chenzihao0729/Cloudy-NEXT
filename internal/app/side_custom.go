@@ -246,13 +246,14 @@ func (a *app) sideSummary() string {
 
 // sideSettings is the sidebar's row in the settings, whose button opens
 // the list of what it shows under it, as the calendar's does.
-func (a *app) sideSettings(c *ui.Context, k *settingsKit) {
+func (a *app) sideSettings(k *settingsKit) {
+	c := k.c
 	open := a.sideDrawer
 	label := "管理"
 	if open {
 		label = "收起"
 	}
-	k.opens(c, "side-manage", label+"侧栏内容", "侧栏内容", a.sideSummary(), open, func() { a.sideDrawer = !open })
+	k.opens("side-manage", label+"侧栏内容", "侧栏内容", a.sideSummary(), open, func() { a.sideDrawer = !open })
 	if k.probe {
 		return
 	}

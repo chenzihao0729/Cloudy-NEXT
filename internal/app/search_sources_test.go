@@ -77,6 +77,29 @@ func TestSearchRecordingMerge(t *testing.T) {
 	}
 }
 
+// A catalogued full song hides an albumless short upload with the same title
+// and credits, while standalone short songs and real editions remain visible.
+func TestSearchRecordingHidesDuplicateExcerpt(t *testing.T) {
+	full := providerTrack("tx", sourcecatalog.Song{ID: "full", Name: "故人泪", Artists: []string{"麦小兜"}, Album: "故人泪", Duration: 209 * time.Second})
+	excerpt := providerTrack("tx", sourcecatalog.Song{ID: "excerpt", Name: "故人泪", Artists: []string{"麦小兜"}, Duration: 47 * time.Second})
+	for _, incoming := range [][]netease.Track{{full, excerpt}, {excerpt, full}} {
+		rows := mergeSearchRecordings(nil, incoming)
+		if len(rows) != 1 || rows[0].Source == nil || rows[0].Source.ID != "full" {
+			t.Fatalf("excerpt was not hidden: %+v", rows)
+		}
+	}
+
+	standalone := providerTrack("kg", sourcecatalog.Song{ID: "short", Name: "片头", Artists: []string{"歌手"}, Duration: 45 * time.Second})
+	if rows := mergeSearchRecordings(nil, []netease.Track{standalone}); len(rows) != 1 {
+		t.Fatalf("standalone short song was hidden: %+v", rows)
+	}
+
+	live := providerTrack("kg", sourcecatalog.Song{ID: "live", Name: "故人泪 (Live)", Artists: []string{"麦小兜"}, Album: "现场", Duration: 220 * time.Second})
+	if rows := mergeSearchRecordings(nil, []netease.Track{full, live}); len(rows) != 2 {
+		t.Fatalf("real edition was hidden: %+v", rows)
+	}
+}
+
 // A source-scoped search keeps each result bound to that provider instead of
 // merging it with an equivalent recording from another platform.
 func TestSourceScopedSearchKeepsProviderResultsSeparate(t *testing.T) {
@@ -97,6 +120,22 @@ func TestSourceScopedSearchKeepsProviderResultsSeparate(t *testing.T) {
 	applySearchAnswers("同一首歌", d, []searchRequestPage{{"tx", 1}}, map[string]searchAnswer{"tx": {songs: []netease.Track{kg}}})
 	if len(d.res.Songs) != 2 || d.res.Songs[1].Source == nil || d.res.Songs[1].Source.Platform != "kg" {
 		t.Fatalf("source-scoped results were merged unexpectedly: %+v", d.res.Songs)
+	}
+}
+
+// A source-scoped search keeps the provider's ranking instead of applying
+// the cross-platform version rank, which moved rows within that source.
+func TestSourceScopedSearchPreservesProviderOrder(t *testing.T) {
+	d := &searchData{multi: &multiSearch{
+		platforms: []string{"tx"},
+		providers: map[string]*providerSearch{"tx": {next: 1, more: true}},
+		seen:      map[int64]bool{},
+	}}
+	live := providerTrack("tx", sourcecatalog.Song{ID: "live", Name: "歌曲 (Live)", Artists: []string{"歌手"}})
+	studio := providerTrack("tx", sourcecatalog.Song{ID: "studio", Name: "歌曲", Artists: []string{"歌手"}})
+	applySearchAnswers("歌曲", d, []searchRequestPage{{"tx", 1}}, map[string]searchAnswer{"tx": {songs: []netease.Track{live, studio}}})
+	if len(d.res.Songs) != 2 || d.res.Songs[0].Source.ID != "live" || d.res.Songs[1].Source.ID != "studio" {
+		t.Fatalf("provider order changed: %+v", d.res.Songs)
 	}
 }
 

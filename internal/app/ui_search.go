@@ -80,7 +80,11 @@ func (a *app) loadSearch(r route, again bool) {
 	}
 	d := &searchData{}
 	a.searches[r] = d
-	if r.kind == netease.SearchSongs && (a.source != nil || r.platform != "") {
+	// A NetEase-only search keeps the catalogue API's authoritative order.
+	// The aggregation path ranks and filters batches for cross-platform
+	// consensus, which should not alter a platform's own result page.
+	multi := r.platform != "" && r.platform != "wy" || r.platform == "" && a.source != nil
+	if r.kind == netease.SearchSongs && multi {
 		a.startMultiSearch(r, d)
 	} else {
 		a.moreResults(r, d)

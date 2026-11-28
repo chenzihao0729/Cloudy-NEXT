@@ -32,6 +32,8 @@ type suggestion struct {
 	route        route
 }
 
+type searchInputKey struct{ gen uint64 }
+
 // suggest asks for suggestions for q, once typing pauses.
 func (a *app) suggest(q string) {
 	s := &a.suggestions
@@ -67,8 +69,9 @@ func (a *app) dismissSuggestions() {
 func suggestionList(res netease.Suggestions) []suggestion {
 	byKind := map[string][]suggestion{}
 	for _, t := range res.Songs {
-		byKind["songs"] = append(byKind["songs"], suggestion{fmt.Sprint("song:", t.ID), t.Name, t.ArtistNames(), "单曲",
-			route{page: pageSearch, query: t.Name, kind: netease.SearchSongs}})
+		detail := t.ArtistNames()
+		byKind["songs"] = append(byKind["songs"], suggestion{fmt.Sprint("song:", t.ID), t.Name, detail, "单曲",
+			route{page: pageSearch, query: suggestionSearchText(t.Name, detail), kind: netease.SearchSongs}})
 	}
 	for _, ar := range res.Artists {
 		byKind["artists"] = append(byKind["artists"], suggestion{fmt.Sprint("artist:", ar.ID), ar.Name, "", "歌手",
@@ -90,6 +93,13 @@ func suggestionList(res netease.Suggestions) []suggestion {
 	return out[:min(len(out), 10)]
 }
 
+func suggestionSearchText(name, detail string) string {
+	if detail = strings.TrimSpace(detail); detail != "" {
+		return strings.TrimSpace(name) + " " + detail
+	}
+	return strings.TrimSpace(name)
+}
+
 // searchField is the search field atop the sidebar, which suggests what
 // its query may be after as it is typed, and, empty, lists the searches
 // before.
@@ -104,7 +114,7 @@ func (a *app) searchField(c *ui.Context) {
 	}
 	field.Children(func() {
 		a.searchPlatformPicker(c)
-		in := ui.TextInputBase(c.Key("search"), &a.query).Bind(&a.searchBox).FocusBind(&a.searchFocus, "input").Grow(1).MinWidth(0).
+		in := ui.TextInputBase(c.Key(searchInputKey{a.searchInputGen}), &a.query).Bind(&a.searchBox).FocusBind(&a.searchFocus, "input").Grow(1).MinWidth(0).
 			Placeholder("搜索歌曲、歌手、播客").FontSize(13).Label("搜索")
 		a.songRecognitionButton(c)
 		q := strings.TrimSpace(a.query)
@@ -199,17 +209,15 @@ func (a *app) searchField(c *ui.Context) {
 			}
 		}
 		if chosen != "" {
-			a.suggestOpen = false
 			a.choose(chosen, q)
 		} else if in.Submitted() && q != "" {
-			a.suggestOpen = false
 			if a.suggestAt >= 0 && a.suggestAt < len(keys) {
 				a.choose(keys[a.suggestAt], q)
 			} else {
+				a.suggestOpen = false
 				a.search(q)
 			}
 		} else if in.Submitted() && a.suggestAt >= 0 && a.suggestAt < len(keys) {
-			a.suggestOpen = false
 			a.choose(keys[a.suggestAt], q)
 		}
 	})
@@ -321,11 +329,14 @@ func (a *app) searchPlatformPicker(c *ui.Context) {
 // choose goes where the option chosen in the search field's popup goes.
 func (a *app) choose(key, q string) {
 	if h, ok := strings.CutPrefix(key, "history:"); ok {
-		a.query = h
+		a.fillSearchInput(h)
+		a.closeSuggestions()
 		a.search(h)
 		return
 	}
 	if key == "query" {
+		a.fillSearchInput(q)
+		a.closeSuggestions()
 		a.search(q)
 		return
 	}
@@ -333,17 +344,31 @@ func (a *app) choose(key, q string) {
 		if sg.key != key {
 			continue
 		}
+		selected := suggestionSearchText(sg.name, sg.detail)
+		a.fillSearchInput(selected)
+		a.closeSuggestions()
 		if sg.route.page == pageSearch {
-			a.query = sg.route.query
+			sg.route.query = selected
 			sg.route.platform = a.searchPlatform
 			a.searchFor(sg.route)
 			return
 		}
 		a.rememberSearch(q)
-		a.dismissSuggestions()
 		a.open(sg.route)
 		return
 	}
+}
+
+func (a *app) fillSearchInput(text string) {
+	a.query = text
+	a.searchInputGen++
+}
+
+func (a *app) closeSuggestions() {
+	a.suggestOpen = false
+	a.searchFocus = "dismiss"
+	a.dismissSuggestions()
+	a.growShut("suggest")
 }
 
 // suggestShown is what the search field's popup showed: the searches

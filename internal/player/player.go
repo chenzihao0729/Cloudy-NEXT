@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,6 +47,16 @@ type Player struct {
 	// was started from, not from the network. It is called off the
 	// window's goroutine.
 	LocalFile func(t netease.Track) string
+	// Fallback resolves a matched third-party stream after NetEase explicitly
+	// reports that the track is unavailable.
+	Fallback func(context.Context, netease.Track, string, []string) (*netease.Stream, error)
+	// FallbackLyrics and FallbackCover fetch metadata for the exact matched
+	// third-party song, if set.
+	FallbackLyrics func(context.Context, string) string
+	SourceLyrics   func(context.Context, string, string) string
+	FallbackCover  func(context.Context, string) ([]byte, error)
+	// PreferFallback selects the configured source before NetEase for this track.
+	PreferFallback func(netease.Track) bool
 	// Changed, if set, hears that what plays, where it is or whether it
 	// plays changed.
 	Changed func()
@@ -84,8 +95,9 @@ type Player struct {
 
 	// cover is the track's cover image as fetched, once it is, and coverOf
 	// the track it is of.
-	cover   []byte
-	coverOf int64
+	cover       []byte
+	coverOf     int64
+	qqLyricsGen int
 
 	track  *netease.Track
 	out    *audio.Player
@@ -101,16 +113,17 @@ type Player struct {
 	measureStop context.CancelFunc
 	// The waveforms measured (waveform.go), by track; the one being
 	// measured, and how to stop it.
-	waves      map[string]*waveform
-	waveKey    string
-	waveStop   context.CancelFunc
-	loading    bool
-	playing    bool // what the listener wants: false while paused
-	err        string
-	gen        int                // counts loads, to drop the results of stale ones
-	cancelLoad context.CancelFunc // stops a load that is no longer selected
-	retryTimer *time.Timer
-	retries    int // reconnections for the current selection
+	waves         map[string]*waveform
+	retryExcluded []string
+	waveKey       string
+	waveStop      context.CancelFunc
+	loading       bool
+	playing       bool // what the listener wants: false while paused
+	err           string
+	gen           int                // counts loads, to drop the results of stale ones
+	cancelLoad    context.CancelFunc // stops a load that is no longer selected
+	retryTimer    *time.Timer
+	retries       int // reconnections for the current selection
 
 	// Crossfade, if set, is how long songs fade into each other as one
 	// ends: 0 for not at all.
@@ -903,14 +916,23 @@ func (p *Player) loadSkipping(at, skipped int, play bool, from time.Duration, di
 	p.loadAttempt(at, skipped, play, from, direction, 0)
 }
 
-func (p *Player) loadAttempt(at, skipped int, play bool, from time.Duration, direction, retries int) {
+func (p *Player) loadAttempt(at, skipped int, play bool, from time.Duration, direction, retries int, excludedSources ...[]string) {
 	// Moving on to another track: how long this one was listened to. A
 	// retry of the same one is no move.
 	if at >= 0 && at < len(p.order) && p.track != nil && p.queue[p.order[at]].ID != p.track.ID {
 		p.tellListened(false)
 	}
 	level := p.level()
+	var excluded []string
+	if len(excludedSources) > 0 {
+		excluded = excludedSources[0]
+	}
+	p.retryExcluded = excluded
 	pre := p.takePreload(at, level, from, retries)
+	if len(excluded) > 0 && pre != nil {
+		pre.discard()
+		pre = nil
+	}
 	crossIn := p.fadeInNext
 	p.fadeInNext = 0
 	p.stop()
@@ -927,10 +949,12 @@ func (p *Player) loadAttempt(at, skipped int, play bool, from time.Duration, dir
 	p.cancelLoad = cancel
 	p.at = at
 	t := p.queue[p.order[at]]
+	preferFallback := t.Source != nil || (p.PreferFallback != nil && p.PreferFallback(t))
 	p.track = &t
 	p.loading, p.playing, p.err = true, play, ""
 	p.awaiting = false
 	p.lyrics, p.lyricsLoaded = nil, false
+	p.qqLyricsGen = 0
 	p.pending = from
 	p.announce(&t, nil)
 	p.refill()
@@ -962,7 +986,9 @@ func (p *Player) loadAttempt(at, skipped int, play bool, from time.Duration, dir
 			}
 			if err == nil {
 				p.post(func() {
-					if gen == p.gen {
+					// Keep the catalog cover available even when plugin playback
+					// has no cover of its own. Never replace an already loaded one.
+					if gen == p.gen && p.Cover() == nil {
 						p.announce(&t, cover)
 						if p.Changed != nil {
 							p.Changed()
@@ -983,7 +1009,9 @@ func (p *Player) loadAttempt(at, skipped int, play bool, from time.Duration, dir
 			}
 			p.post(func() {
 				if gen == p.gen {
-					p.lyrics = lines
+					if p.qqLyricsGen != gen {
+						p.lyrics = lines
+					}
 					p.lyricsLoaded = true
 				}
 			})
@@ -993,7 +1021,7 @@ func (p *Player) loadAttempt(at, skipped int, play bool, from time.Duration, dir
 				if more := MoreWords(t); len(more) > 0 {
 					more = lyrics.KeepTranslations(more, lines)
 					p.post(func() {
-						if gen == p.gen {
+						if gen == p.gen && p.qqLyricsGen != gen {
 							p.lyrics = more
 							if p.Changed != nil {
 								p.Changed()
@@ -1024,7 +1052,7 @@ func (p *Player) loadAttempt(at, skipped int, play bool, from time.Duration, dir
 				err = ctx.Err()
 			}
 		} else {
-			info, s, err = p.openContext(ctx, t, level)
+			info, s, err = p.openContextPreferred(ctx, t, level, preferFallback, excluded)
 		}
 		p.post(func() {
 			if gen != p.gen {
@@ -1047,6 +1075,14 @@ func (p *Player) opened(gen int, t netease.Track, info *netease.Stream, s stream
 	}
 	p.loading = false
 	if err != nil {
+		var sourceErr *sourceHTTPError
+		var status *streamHTTPError
+		if errors.As(err, &sourceErr) && errors.As(sourceErr, &status) && status.code == http.StatusForbidden {
+			excluded := append(append([]string(nil), p.retryExcluded...), sourceErr.source)
+			excluded = uniqueStrings(excluded)
+			p.loadAttempt(p.at, skipped, p.playing, p.pending, direction, p.retries+1, excluded)
+			return
+		}
 		if p.retryLoad(skipped, direction, err) {
 			return
 		}
@@ -1111,9 +1147,59 @@ func (p *Player) opened(gen int, t netease.Track, info *netease.Stream, s stream
 		p.out.Play()
 		p.fade.fade(1, crossIn, nil)
 	}
+	p.fallbackMetadata(gen, t, info)
 	p.watchDone = make(chan struct{})
 	p.watchEnd(gen, p.out, time.Duration(float64(t.Length())/p.curSpeed), p.watchDone)
 	p.sync()
+}
+
+func (p *Player) fallbackMetadata(gen int, t netease.Track, info *netease.Stream) {
+	if info == nil || info.Source == "" || info.SourceID == "" {
+		return
+	}
+	if p.SourceLyrics != nil || (p.FallbackLyrics != nil && info.Source == "qq") {
+		fetch := p.FallbackLyrics
+		if sourceFetch := p.SourceLyrics; sourceFetch != nil {
+			fetch = func(ctx context.Context, id string) string { return sourceFetch(ctx, info.Source, id) }
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+			defer cancel()
+			lines := lyrics.FromText(fetch(ctx, info.SourceID))
+			if len(lines) == 0 {
+				return
+			}
+			p.post(func() {
+				if gen == p.gen && p.info == info {
+					p.qqLyricsGen = gen
+					p.lyrics = lines
+					p.lyricsLoaded = true
+					if p.Changed != nil {
+						p.Changed()
+					}
+				}
+			})
+		}()
+	}
+	if p.FallbackCover != nil && info.CoverURL != "" {
+		fetch := p.FallbackCover
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+			defer cancel()
+			cover, err := fetch(ctx, info.CoverURL)
+			if err != nil {
+				return
+			}
+			p.post(func() {
+				if gen == p.gen && p.info == info {
+					p.announce(&t, cover)
+					if p.Changed != nil {
+						p.Changed()
+					}
+				}
+			})
+		}()
+	}
 }
 
 // open opens track t's audio at level: kept in the cache, or else
@@ -1163,6 +1249,31 @@ func openLocal(path string, d int64) (*netease.Stream, stream, error) {
 }
 
 func (p *Player) openContext(ctx context.Context, t netease.Track, level string) (*netease.Stream, stream, error) {
+	preferFallback := t.Source != nil || (p.PreferFallback != nil && p.PreferFallback(t))
+	return p.openContextPreferred(ctx, t, level, preferFallback, nil)
+}
+
+type sourceHTTPError struct {
+	source string
+	err    error
+}
+
+func (e *sourceHTTPError) Error() string { return e.err.Error() }
+func (e *sourceHTTPError) Unwrap() error { return e.err }
+
+func uniqueStrings(values []string) []string {
+	seen := make(map[string]bool, len(values))
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		if value != "" && !seen[value] {
+			seen[value] = true
+			out = append(out, value)
+		}
+	}
+	return out
+}
+
+func (p *Player) openContextPreferred(ctx context.Context, t netease.Track, level string, preferFallback bool, excluded []string) (*netease.Stream, stream, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -1190,7 +1301,7 @@ func (p *Player) openContext(ctx context.Context, t netease.Track, level string)
 		// song alone; it is never treated as a missing playback right.
 		p.Cache.remove(path)
 	}
-	info, err := songURL(ctx, t.ID, level)
+	info, err := p.streamInfoPreferred(ctx, t, level, preferFallback, excluded)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1214,9 +1325,36 @@ func (p *Player) openContext(ctx context.Context, t netease.Track, level string)
 		}
 		dl.mu.Unlock()
 		dl.Close()
+		if info != nil && info.Source != "" {
+			var status *streamHTTPError
+			if errors.As(err, &status) && status.code == http.StatusForbidden {
+				return nil, nil, &sourceHTTPError{source: info.Source, err: err}
+			}
+		}
 		return nil, nil, err
 	}
 	return info, s, nil
+}
+
+func (p *Player) streamInfo(ctx context.Context, t netease.Track, level string) (*netease.Stream, error) {
+	preferFallback := t.Source != nil || (p.PreferFallback != nil && p.PreferFallback(t))
+	return p.streamInfoPreferred(ctx, t, level, preferFallback, nil)
+}
+
+func (p *Player) streamInfoPreferred(ctx context.Context, t netease.Track, level string, preferFallback bool, excluded []string) (*netease.Stream, error) {
+	if t.Source != nil && p.Fallback == nil {
+		return nil, netease.ErrUnavailable
+	}
+	if preferFallback && p.Fallback != nil {
+		return p.Fallback(ctx, t, level, excluded)
+	}
+	stream, err := songURL(ctx, t.ID, level)
+	if err == nil || !errors.Is(err, netease.ErrNoCopyright) || p.Fallback == nil {
+		return stream, err
+	}
+	// NetEase knows the song but has no rights to serve it. Let the installed
+	// source plugins search other platforms before reporting it unavailable.
+	return p.Fallback(ctx, t, level, excluded)
 }
 
 // Session is where playback was left, to pick up again.

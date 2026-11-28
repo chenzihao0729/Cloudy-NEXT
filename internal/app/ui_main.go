@@ -147,6 +147,7 @@ func (a *app) view(c *ui.Context) {
 	a.effectsDialog(c)
 	a.lyricDownloadDialog(c)
 	a.songRecognitionDialog(c)
+	a.sourceLogsDialog(c)
 	a.menuOverlay(c)
 	a.downloadQueueDialog(c)
 	a.uploadQueueDialog(c)
@@ -364,6 +365,7 @@ func (a *app) show(r route) {
 	a.route = r
 	if r.page == pageSearch {
 		a.query, a.searched = r.query, r
+		a.searchPlatform = r.platform
 	}
 	a.seePage(r)
 	a.load(r)
@@ -385,6 +387,10 @@ func (a *app) load(r route) {
 		a.loadSearch(r, false)
 	case pageArtist:
 		a.loadArtist(r.id)
+	case pageQQArtist:
+		a.loadQQArtist(r, false)
+	case pageQQAlbum:
+		a.loadQQAlbum(r)
 	case pageAlbum:
 		a.loadAlbum(r.id)
 	case pageUser:
@@ -672,10 +678,10 @@ func (a *app) pageTop(c *ui.Context, foreground float32) {
 	// The settings, left of the window's own buttons, where apps keep them;
 	// the mini window beside them, at any width (PR #11, kept in 1.3.2).
 	ui.Row(c.Key("top-settings")).Absolute().Top(0).Right(c.TitleBar().Right + 10).Height(topBar(c)).Gap(4).AlignItems(ui.Center).Opacity(foreground).Children(func() {
-		if iconButton(c.Key("mini"), iconMiniWin, 17, a.pal.muted, "迷你窗口").Clicked() {
+		if iconButton(c.Key("mini"), iconMiniWin, 17, a.pal.muted, "迷你窗口").Tooltip("迷你窗口").Clicked() {
 			a.showMini()
 		}
-		gear := iconButton(c.Key("settings"), iconSettings, 17, a.pal.muted, "设置")
+		gear := iconButton(c.Key("settings"), iconSettings, 17, a.pal.muted, "设置").Tooltip("设置")
 		a.mk.gear = gear.Bounds()
 		if gear.Clicked() {
 			a.growFrom("settings", gear, 14)
@@ -704,7 +710,7 @@ func (a *app) content(c *ui.Context, foreground float32) {
 	// list, as a page's tabs in its header, opens it as the list builds.
 	if a.scrolled != a.route {
 		a.trackList, a.pageScroll, a.scrolled = ui.ListState{}, ui.ScrollState{}, a.route
-		a.listScroll, a.listLocate = ui.ScrollState{}, -1
+		a.listLocate = -1
 		a.pageScroll.Y, a.restoreY = a.restoreY, 0
 	}
 	a.headAt = ui.Rect{}
@@ -742,6 +748,10 @@ func (a *app) content(c *ui.Context, foreground float32) {
 			a.fmPage(c)
 		case pageArtist:
 			a.artistPage(c)
+		case pageQQArtist:
+			a.qqArtistPage(c)
+		case pageQQAlbum:
+			a.qqAlbumPage(c)
 		case pageAlbum:
 			a.albumPage(c)
 		case pageUser:
@@ -773,7 +783,11 @@ func (a *app) content(c *ui.Context, foreground float32) {
 func (a *app) centered(c *ui.Context, err string, retry func()) {
 	top, bottom := a.insets(c)
 	ui.Column(c).Grow(1).Padding(top, 0, bottom, 0).Center().Gap(12).Children(func() {
-		mascotView(c, 96)
+		if a.route.page == pageRecent {
+			ui.Image(c, roundIcon()).Size(96, 96).Fit(ui.Cover)
+		} else {
+			mascotView(c, 96)
+		}
 		ui.Text(c, err).TextColor(a.pal.muted).FontSize(13)
 		if retry != nil && ui.Button(c, "重试").Clicked() {
 			retry()
@@ -845,7 +859,7 @@ func (a *app) loadPlaylist(id int64, thenPlay bool) {
 	}
 	if pl := a.playlists[id]; pl != nil {
 		if thenPlay {
-			a.pl.PlayQueue(pl.Tracks, firstPlayable(pl.Tracks))
+			a.pl.PlayQueue(pl.Tracks, a.firstPlayable(pl.Tracks))
 		}
 		if thenPlay || time.Since(a.playlistAt[id]) < personalRefreshGap {
 			return
@@ -881,9 +895,9 @@ func (a *app) say(what, msg string) {
 	a.toast, a.toastAs = msg, "state:"+what
 }
 
-func firstPlayable(tracks []netease.Track) int {
+func (a *app) firstPlayable(tracks []netease.Track) int {
 	for i := range tracks {
-		if tracks[i].Playable() {
+		if a.canPlayTrack(tracks[i]) {
 			return i
 		}
 	}
@@ -906,6 +920,6 @@ func (a *app) playlistAnswered(gen int, id int64, pl *netease.Playlist, err erro
 	}
 	a.playlistAt[id] = time.Now()
 	if thenPlay {
-		a.pl.PlayQueue(pl.Tracks, firstPlayable(pl.Tracks))
+		a.pl.PlayQueue(pl.Tracks, a.firstPlayable(pl.Tracks))
 	}
 }

@@ -166,7 +166,9 @@ func (a *app) moreMultiSearch(r route, d *searchData) {
 					}
 					applySearchAnswers(r.query, d, []searchRequestPage{req}, map[string]searchAnswer{answer.platform: answer})
 					d.page.loading = !final
-					sortSearchBatch(r.query, d.res.Songs)
+					if len(m.platforms) != 1 {
+						sortSearchBatch(r.query, d.res.Songs)
+					}
 				})
 			case <-ctx.Done():
 				pending := make([]searchRequestPage, 0, len(remaining))
@@ -317,14 +319,16 @@ func applySearchAnswers(query string, d *searchData, requests []searchRequestPag
 			state.more = false
 		}
 	}
-	sortSearchBatch(query, batch)
 	platforms := m.platforms
 	if len(platforms) == 0 {
 		platforms = searchPlatforms
 	}
 	if len(platforms) == 1 {
+		// A platform-scoped search keeps the provider's own ranking. Only
+		// aggregation needs Cloudy-NEXT's cross-catalogue rank and merge.
 		d.res.Songs = append(d.res.Songs, batch...)
 	} else {
+		sortSearchBatch(query, batch)
 		d.res.Songs = mergeSearchRecordings(d.res.Songs, batch)
 	}
 	d.res.Total = len(d.res.Songs)
@@ -364,6 +368,10 @@ func sameSearchRecording(a, b netease.Track) bool {
 	if delta > 3000 {
 		return false
 	}
+	return sameSearchArtists(a, b)
+}
+
+func sameSearchArtists(a, b netease.Track) bool {
 	leftArtists, rightArtists := trackArtistNames(a), trackArtistNames(b)
 	if len(leftArtists) == 0 || len(leftArtists) != len(rightArtists) {
 		return false
@@ -383,6 +391,35 @@ func sameSearchRecording(a, b netease.Track) bool {
 		}
 	}
 	return true
+}
+
+// Some providers mix short user-uploaded excerpts into ordinary song search.
+// Once a catalogued recording of the same title and credited artists exists,
+// an albumless excerpt is noise rather than a separate edition.
+func likelySearchExcerpt(short, full netease.Track) bool {
+	if strings.TrimSpace(short.Album.Name) != "" || strings.TrimSpace(full.Album.Name) == "" ||
+		short.Duration <= 0 || full.Duration <= 0 || short.Duration > 60_000 ||
+		full.Duration < short.Duration*2 {
+		return false
+	}
+	return sameSearchTitle(short.Name, full.Name) && sameSearchArtists(short, full)
+}
+
+func hideSearchExcerpts(songs []netease.Track) []netease.Track {
+	for i := 0; i < len(songs); i++ {
+		hide := false
+		for j := range songs {
+			if i != j && likelySearchExcerpt(songs[i], songs[j]) {
+				hide = true
+				break
+			}
+		}
+		if hide {
+			songs = append(songs[:i], songs[i+1:]...)
+			i--
+		}
+	}
+	return songs
 }
 
 // A trailing subtitle may be omitted by one catalog. Strip it only when the
@@ -483,5 +520,5 @@ func mergeSearchRecordings(existing, incoming []netease.Track) []netease.Track {
 			existing = append(existing, song)
 		}
 	}
-	return existing
+	return hideSearchExcerpts(existing)
 }

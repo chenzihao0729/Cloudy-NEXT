@@ -160,6 +160,22 @@ func TestSearchLoadsMore(t *testing.T) {
 	}
 }
 
+// A NetEase-scoped search preserves the catalogue response order instead of
+// passing it through the cross-platform ranker, which changed official rows.
+func TestNetEaseScopedSearchBypassesAggregation(t *testing.T) {
+	asked := fakeSearch(t)
+	a := newTestApp()
+	a.settings = defaultSettings()
+	r := route{page: pageSearch, query: "故人泪", kind: netease.SearchSongs, platform: "wy"}
+	a.loadSearch(r, false)
+	if a.searches[r].multi != nil {
+		t.Fatal("NetEase-scoped search created an aggregate search")
+	}
+	if got := wait(t, asked, "the NetEase search"); got != (searchRequest{"故人泪", netease.SearchSongs, 0}) {
+		t.Fatalf("searched %+v", got)
+	}
+}
+
 // A search before, from the empty field's popup, searches again, clicked
 // or chosen with the arrows; it was lost when its option was keyed anew.
 func TestSearchHistoryChoice(t *testing.T) {
@@ -220,6 +236,38 @@ func TestSuggestionOpensPage(t *testing.T) {
 	tt.Frame()
 	if a.route != (route{page: pageAlbum, id: 8}) || !slices.Equal(a.settings.SearchHistory, []string{"迷跡"}) {
 		t.Fatalf("opened %+v, history %q", a.route, a.settings.SearchHistory)
+	}
+	if a.query != "迷跡波 MyGO!!!!!" {
+		t.Fatalf("selected suggestion left %q in the search field", a.query)
+	}
+	if a.searchInputGen == 0 {
+		t.Fatal("selected suggestion did not refresh the input editor")
+	}
+	if tt.Focused("搜索") || a.suggestOpen || a.suggestions.query != "" {
+		t.Fatal("selected suggestion kept its popup or input focus")
+	}
+}
+
+// Choosing a song suggestion searches the complete displayed identity, so
+// songs sharing a title are narrowed by the suggested artist.
+func TestSongSuggestionSearchesTitleAndArtist(t *testing.T) {
+	asked := fakeSearch(t)
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.query = "我会等"
+	a.suggestions = suggestState{query: "我会等", items: suggestionList(netease.Suggestions{
+		Songs: []netease.Track{{ID: 1, Name: "我会等", Artists: []netease.Artist{{Name: "徐良"}}}},
+		Order: []string{"songs"},
+	})}
+	a.choose("song:1", "我会等")
+	if a.query != "我会等 徐良" {
+		t.Fatalf("selected suggestion filled %q", a.query)
+	}
+	if got := wait(t, asked, "the suggested song search"); got.query != "我会等 徐良" {
+		t.Fatalf("searched for %q", got.query)
+	}
+	if a.suggestOpen || a.searchFocus != "dismiss" || a.suggestions.query != "" {
+		t.Fatal("selected song kept its popup or input focus")
 	}
 }
 

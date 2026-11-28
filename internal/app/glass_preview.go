@@ -139,7 +139,7 @@ func (a *app) glassPreview(c *ui.Context) {
 					})
 					ui.Column(c).Gap(2).Children(func() {
 						ui.Text(c, "玻璃时光").FontSize(16).FontWeight(700).TextColor(ink)
-					ui.Text(c, "Cloudy-NEXT").FontSize(13).TextColor(ink.Alpha(0.6))
+						ui.Text(c, "Cloudy-NEXT").FontSize(13).TextColor(ink.Alpha(0.6))
 					})
 				})
 				ui.Box(c).Height(22).Draw(func(p *ui.Painter, r ui.Rect) {

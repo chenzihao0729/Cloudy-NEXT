@@ -853,8 +853,28 @@ func (a *app) scrobbleRow(k *settingsKit) {
 
 func (a *app) settingsPlaybackPage(k *settingsKit) {
 	c, s := k.c, &a.settings
+	k.group("播放源", func() {
+		k.stateRow("音源插件", a.sourcePluginLabel(), func() {
+			if k.button("source-plugin-test", "测试解析", iconPlay, a.source == nil || !a.source.hasPlugin(), false).Clicked() {
+				a.testSourcePlugin()
+			}
+			if k.button("source-plugin-import", "添加插件", iconPlus, false, false).Clicked() {
+				a.importSourcePlugin()
+			}
+			if k.button("source-plugin-logs", "运行日志", iconHistory, false, false).Clicked() {
+				a.settingsView.sourceLogs = true
+			}
+		})
+		k.row("启用播放源", "未登录或账号无会员时用插件播放 VIP 与无版权歌曲；有会员时优先使用网易云", func() {
+			k.toggle("qq-fallback", "启用播放源", &s.QQFallback, a.source == nil || !a.source.hasPlugin(), func() {
+				if a.source != nil {
+					a.source.setEnabled(s.QQFallback)
+				}
+			})
+		})
+	})
 	k.group("音质与声音", func() {
-		k.rowOf(settingRow{label: "播放音质", desc: "无损与 Hi-Res 需要黑胶 VIP，超清母带需要黑胶 SVIP，切换后立即生效",
+		k.rowOf(settingRow{label: "播放音质", desc: "无损与 Hi-Res 需要黑胶 VIP，超清母带需要黑胶 SVIP；插件音质由播放源决定，切换后立即生效",
 			tip: "会员不够时，播放所能播放的最高音质"}, func() {
 			labels := make([]string, len(qualityLevels))
 			chosen := qualityLevels[2].label
@@ -1360,9 +1380,6 @@ func (a *app) settingsAboutPage(k *settingsKit) {
 	k.group("软件信息", func() {
 		k.block("软件信息 版本 源码 原项目 开源 "+mygo.App.Version(), func() { a.aboutCard(k) })
 	})
-	k.group("支持作者", func() {
-		k.block(supportWords, func() { a.supportCard(k) })
-	})
 	if a.updates {
 		k.group("更新", func() {
 			// When it last looked is the row's value; what it does, its
@@ -1395,7 +1412,7 @@ func (a *app) settingsAboutPage(k *settingsKit) {
 					a.changed()
 				})
 			})
-			k.row("当前版本 "+mygo.App.Version(), "新版本来自 GitHub 的 nya-owo/cloudy", func() {
+			k.row("当前版本 "+mygo.App.Version(), "新版本来自 chenzihao0729/Cloudy-NEXT", func() {
 				if k.button("check-updates", "检查更新", nil, false, false).Clicked() {
 					a.checkForUpdates()
 				}

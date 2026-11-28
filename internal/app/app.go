@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+	"log"
 	"runtime"
 	"sync/atomic"
 	"time"
@@ -10,6 +12,9 @@ import (
 
 	"netease-music-mygo/internal/netease"
 	"netease-music-mygo/internal/player"
+	"netease-music-mygo/internal/qqmusic"
+	"netease-music-mygo/internal/sourcecatalog"
+	"netease-music-mygo/resources"
 )
 
 type pageKind int
@@ -34,9 +39,14 @@ const (
 	pageWeek  // 本周听歌排行, the songs played most in the last seven days
 	// pageHistoryDaily shows the past daily recommendations NetEase keeps.
 	pageHistoryDaily
+	pageQQArtist
+	pageQQAlbum
 )
 
 type route struct {
+	sourceID string
+	platform string
+
 	page pageKind
 	// id is the playlist, artist, album, user or podcast the page shows.
 	id int64
@@ -48,6 +58,9 @@ type route struct {
 // app is the state both windows show. Everything in it is read and changed
 // on the main thread: by the views, and by goroutines through post.
 type app struct {
+	qqArtists map[string]*qqArtistData
+	qqAlbums  map[string]*qqAlbumData
+
 	savingCover bool // a cover fetch or save dialog is already in progress
 
 	// automation is the socket tools on this computer operate the app
@@ -79,9 +92,11 @@ type app struct {
 	thumbDark bool
 	altTab    bool
 
-	route   route
-	history []route
-	forward []route // the pages gone back from, the last first to go to
+	route         route
+	history       []route
+	forward       []route // the pages gone back from, the last first to go to
+	historyScroll []float32
+	forwardScroll []float32
 
 	profile    *netease.Profile
 	accountGen int // rejects results from an earlier login, including the same account
@@ -177,14 +192,19 @@ type app struct {
 	albumsCollapsed               bool
 	mineView                      mineView // the search on the listener's page, and the kinds opened on it
 
-	query        string
-	searchBox    ui.Handle
-	filterBox    ui.Handle             // the search among a playlist's songs
-	searches     map[route]*searchData // the results of each search, by its page
-	pageSeen     map[route]time.Time   // when each page kept loaded last showed (trimPageCaches)
-	searched     route                 // the search last shown, which the sidebar goes back to
-	suggestions  suggestState          // what the search field's query may be after
-	suggestShown suggestShown          // what the search field's popup showed last, as it goes
+	query          string
+	searchBox      ui.Handle
+	searchInputGen uint64                // recreates the editor after a suggestion fills it
+	searchFocus    string                // input, or dismiss after the suggestion popover closes
+	suggestOpen    bool                  // the light-dismiss suggestion popover is open
+	suggestAt      int                   // keyboard-highlighted row, or -1 before the first Down
+	searchPlatform string                // selected search source; empty searches all sources
+	filterBox      ui.Handle             // the search among a playlist's songs
+	searches       map[route]*searchData // the results of each search, by its page
+	pageSeen       map[route]time.Time   // when each page kept loaded last showed (trimPageCaches)
+	searched       route                 // the search last shown, which the sidebar goes back to
+	suggestions    suggestState          // what the search field's query may be after
+	suggestShown   suggestShown          // what the search field's popup showed last, as it goes
 
 	songRecognition recognitionView
 
@@ -308,6 +328,7 @@ type app struct {
 	quitting              bool
 
 	settings     settings
+	source       *sourceManager
 	settingsView settingsView    // the settings panel
 	shownLines   shownCache      // the lyrics shown, without credits if hidden
 	update       updateState     // the update pane, and the update it found
@@ -419,6 +440,7 @@ func Run() error {
 		return err
 	}
 	a := &app{
+		source:     newSourceManager(),
 		playlists:  map[int64]*netease.Playlist{},
 		loadingPl:  map[int64]bool{},
 		plErr:      map[int64]string{},
@@ -450,6 +472,7 @@ func Run() error {
 	if !isolatedProfile {
 		moveOldData()
 		copyFormerData()
+		useInstallData()
 	}
 	mygo.App.SetLanguages(appLanguage)
 	if !isolatedProfile {
@@ -457,6 +480,7 @@ func Run() error {
 	}
 	mygo.App.WhenReady(func() {
 		a.settings = loadSettings()
+		a.loadSourcePlugin()
 		if isolatedProfile {
 			a.settings.GlobalKeys = false
 			a.settings.UpdateChecks = false
@@ -490,6 +514,23 @@ func Run() error {
 		a.pl.Loud = openLoudness()
 		go player.DropStreamSpools()
 		a.pl.LocalFile = a.localFileFor
+		a.pl.Fallback = a.source.Resolve
+		a.pl.PreferFallback = a.preferSource
+		a.pl.FallbackLyrics = func(ctx context.Context, id string) string {
+			text, err := qqmusic.Lyrics(ctx, id)
+			if err != nil {
+				return ""
+			}
+			return text
+		}
+		a.pl.FallbackCover = qqmusic.Cover
+		a.pl.SourceLyrics = func(ctx context.Context, platform, id string) string {
+			text, err := sourcecatalog.Lyrics(ctx, platform, id)
+			if err != nil {
+				return ""
+			}
+			return text
+		}
 		a.noteDownloadsAtStart()
 		a.pl.Listened = func(t netease.Track, played time.Duration, ended bool) {
 			a.listened(t, played, ended)
@@ -531,6 +572,12 @@ func Run() error {
 			// Started at login, as the listener asked: to the tray.
 			Hidden: a.startsHidden(),
 		})
+		if err := a.win.SetIcon(resources.Icon); err != nil {
+			log.Printf("window icon: %v", err)
+		}
+		if err := setWindowsMediaAppID(a.win.NativeHandle(), mygo.App.Name()); err != nil {
+			log.Printf("system media identity: %v", err)
+		}
 		a.setMenu()
 		if isolatedProfile {
 			// Signed out, whoever is signed in to the listener's Cloudy.

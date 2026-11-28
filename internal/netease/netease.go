@@ -29,8 +29,9 @@ const UserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/6
 var httpClient = &http.Client{Timeout: 20 * time.Second}
 
 type Artist struct {
-	ID   int64  `json:"id"`
-	Name string `json:"name"`
+	SourceMID string `json:"sourceMID,omitempty"`
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
 }
 
 type Album struct {
@@ -49,13 +50,29 @@ const markExplicit = 1 << 20
 // Explicit reports whether NetEase marks the album explicit.
 func (al *Album) Explicit() bool { return al.Mark&markExplicit != 0 }
 
+// SourceTrack retains an external song's provider identity across saved queues.
+type SourceTrack struct {
+	AlbumMID    string `json:"albumMid,omitempty"`
+	SearchOrder int    `json:"searchOrder,omitempty"`
+	IsCover     bool   `json:"isCover,omitempty"`
+	LyricURL    string `json:"lyricURL,omitempty"`
+	Platform    string `json:"platform"`
+	ID          string `json:"id"`
+	MID         string `json:"mid,omitempty"`
+	MediaMID    string `json:"mediaMid,omitempty"`
+	Hash        string `json:"hash,omitempty"`
+}
+
 type Track struct {
-	ID       int64    `json:"id"`
-	Name     string   `json:"name"`
-	Artists  []Artist `json:"ar"`
-	Album    Album    `json:"al"`
-	Duration int64    `json:"dt"` // milliseconds
-	Fee      int      `json:"fee"`
+	SearchOrder int           `json:"-"`
+	Sources     []SourceTrack `json:"sourceAlternatives,omitempty"`
+	Source      *SourceTrack  `json:"sourceTrack,omitempty"`
+	ID          int64         `json:"id"`
+	Name        string        `json:"name"`
+	Artists     []Artist      `json:"ar"`
+	Album       Album         `json:"al"`
+	Duration    int64         `json:"dt"` // milliseconds
+	Fee         int           `json:"fee"`
 	// Mark is NetEase's flags of the song, a 64-bit number; markExplicit
 	// among them.
 	Mark int64 `json:"mark,omitempty"`
@@ -130,6 +147,21 @@ func (t *Track) Playable() bool {
 		return t.Privilege.St >= 0 && t.Privilege.Pl > 0
 	}
 	return t.Fee != 1 && t.Fee != 4
+}
+
+// RequiresVIP reports whether this track is marked as VIP-only by NetEase.
+func (t *Track) RequiresVIP() bool {
+	if t.Fee == 1 || t.Fee == 4 {
+		return true
+	}
+	return t.Privilege != nil && t.Privilege.St >= 0 && !t.Privilege.Cs && t.Privilege.Pl <= 0
+}
+
+// NoCopyright reports that NetEase explicitly marked the track as removed
+// from its catalogue. These tracks are not VIP-only; another source may still
+// have a playable copy.
+func (t *Track) NoCopyright() bool {
+	return t.Privilege != nil && t.Privilege.St < 0 && !t.Privilege.Cs
 }
 
 func (t *Track) Length() time.Duration { return time.Duration(t.Duration) * time.Millisecond }
@@ -552,7 +584,13 @@ type Stream struct {
 	// Path is the file the song plays from, a downloaded or the
 	// listener's own, or "" for a stream of NetEase's.
 	Path string `json:"-"`
-	Size int64  `json:"size"` // in bytes
+	// Source and SourceID identify a non-NetEase stream in the disk cache.
+	Source    string `json:"source,omitempty"`
+	SourceID  string `json:"sourceId,omitempty"`
+	CoverURL  string `json:"coverUrl,omitempty"`
+	Referer   string `json:"referer,omitempty"`
+	UserAgent string `json:"userAgent,omitempty"`
+	Size      int64  `json:"size"` // in bytes
 	// Type is the format: mp3, or flac for the lossless levels.
 	Type string `json:"type"`
 	// Level is the level served, which may be below the one asked for.
@@ -837,7 +875,29 @@ func Sized(pic string, n int) string {
 		return pic
 	}
 	pic = strings.Replace(pic, "http://", "https://", 1)
-	return fmt.Sprintf("%s?param=%dy%d", pic, n, n)
+	u, err := url.Parse(pic)
+	if err != nil || n <= 0 {
+		return pic
+	}
+	host := strings.ToLower(u.Hostname())
+	if strings.HasSuffix(host, "music.126.net") {
+		q := u.Query()
+		q.Set("param", fmt.Sprintf("%dy%d", n, n))
+		u.RawQuery = q.Encode()
+	} else if host == "y.gtimg.cn" {
+		// QQ serves fixed-size album variants; 150px is sufficient for list rows.
+		size := "300"
+		if n <= 150 {
+			size = "150"
+		}
+		if n > 300 {
+			size = "500"
+		}
+		for _, old := range []string{"150", "300", "500", "800"} {
+			u.Path = strings.Replace(u.Path, "T002R"+old+"x"+old, "T002R"+size+"x"+size, 1)
+		}
+	}
+	return u.String()
 }
 
 // localSizeMark parts a local cover's path from the size Sized asked for,
@@ -858,7 +918,12 @@ func LocalSize(raw string) (string, int) {
 // Fetch returns what is at raw, a cover the image CDN serves or a local
 // file, whole, whatever the size Sized asked for.
 func Fetch(raw string) ([]byte, error) {
-	return FetchLimited(raw, 0)
+	return FetchContext(context.Background(), raw)
+}
+
+// FetchContext bounds image network work and permits cancellation.
+func FetchContext(ctx context.Context, raw string) ([]byte, error) {
+	return FetchLimitedContext(ctx, raw, 0)
 }
 
 var errFetchTooLarge = errors.New("image exceeds byte limit")
@@ -866,6 +931,10 @@ var errFetchTooLarge = errors.New("image exceeds byte limit")
 // FetchLimited uses the same cover source as Fetch with an optional byte
 // limit. A non-positive limit leaves the read unbounded.
 func FetchLimited(raw string, limit int64) ([]byte, error) {
+	return FetchLimitedContext(context.Background(), raw, limit)
+}
+
+func FetchLimitedContext(ctx context.Context, raw string, limit int64) ([]byte, error) {
 	raw, _ = LocalSize(raw)
 	if path, ok := localPath(raw); ok {
 		if limit <= 0 {
@@ -878,7 +947,7 @@ func FetchLimited(raw string, limit int64) ([]byte, error) {
 		defer file.Close()
 		return readImageBytes(file, limit)
 	}
-	req, err := http.NewRequest("GET", raw, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", raw, nil)
 	if err != nil {
 		return nil, err
 	}

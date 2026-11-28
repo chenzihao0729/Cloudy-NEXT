@@ -15,6 +15,7 @@ import (
 
 const (
 	appProject = "https://github.com/chenzihao0729/Cloudy-NEXT"
+	appSource  = appProject
 )
 
 func embeddedBitmap(b []byte) func() *ui.Bitmap {
@@ -54,7 +55,8 @@ func mascotView(c *ui.Context, size float32) ui.Element {
 	return ui.Image(c, roundIcon()).Size(size, size).Fit(ui.Cover)
 }
 
-func (a *app) aboutCard(c *ui.Context, k *settingsKit) {
+func (a *app) aboutCard(k *settingsKit) {
+	c := k.c
 	ink := k.ink
 	ui.Row(c).Padding(16, 20).Gap(14).AlignItems(ui.Center).Children(func() {
 		ui.Image(c, brandIcon()).Size(52, 52).Fit(ui.Cover).Shrink(0)
@@ -62,7 +64,7 @@ func (a *app) aboutCard(c *ui.Context, k *settingsKit) {
 			ui.Text(c, mygo.App.Name()+" "+mygo.App.Version()).FontSize(14).FontWeight(700)
 			ui.Text(c, "Cloudy-NEXT 由 Zihao C 制作，基于 nya-owo/cloudy 修改，以AGPL-3.0开源。与网易云音乐官方无关").FontSize(12).TextColor(ink.muted).LineHeight(1.4)
 		})
-		if k.button(c, "project", "项目", iconExternal, false, false).Clicked() {
+		if k.button("project", "项目", iconExternal, false, false).Clicked() {
 			openLink(appProject)
 		}
 	})
