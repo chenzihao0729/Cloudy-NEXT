@@ -48,7 +48,13 @@ func (a *app) search(q string) {
 	if kind == 0 {
 		kind = netease.SearchSongs
 	}
-	a.searchFor(route{page: pageSearch, query: q, kind: kind})
+	// Platform-scoped search is defined for songs. Switching the source from
+	// the search control therefore starts a song search even when another tab
+	// was previously selected.
+	if a.searchPlatform != "" {
+		kind = netease.SearchSongs
+	}
+	a.searchFor(route{page: pageSearch, query: q, kind: kind, platform: a.searchPlatform})
 }
 
 // searchFor opens the page of a search, remembering its query. Searched
@@ -74,7 +80,7 @@ func (a *app) loadSearch(r route, again bool) {
 	}
 	d := &searchData{}
 	a.searches[r] = d
-	if r.kind == netease.SearchSongs && a.source != nil {
+	if r.kind == netease.SearchSongs && (a.source != nil || r.platform != "") {
 		a.startMultiSearch(r, d)
 	} else {
 		a.moreResults(r, d)

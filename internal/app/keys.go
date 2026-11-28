@@ -253,7 +253,8 @@ func (a *app) lyricTools(c *ui.Context, id int64, at ui.Rect) {
 	}
 	// Hidden till the pointer comes over them: most of the time no one
 	// needs them, and they are in the way of the cover's calm.
-	bar := ui.Row(c.Key("lyric-tools")).Absolute().Left(at.X).Top(at.Y-8).Width(at.W).Padding(8, 0, 8, 0).
+	const toolsWidth float32 = 456 // four fixed-width groups and their three gaps
+	bar := ui.Row(c.Key("lyric-tools")).Absolute().Left(at.X+(at.W-toolsWidth)/2).Top(at.Y-8).Width(toolsWidth).Padding(8, 0, 8, 0).
 		Justify(ui.Center).Gap(10).AlignItems(ui.Center).Label("歌词调整")
 	reveal(bar, bar.Hovered()).Children(func() {
 		group := func(key string, chips func()) {

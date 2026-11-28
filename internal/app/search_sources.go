@@ -46,13 +46,18 @@ type multiSearch struct {
 	ctx        context.Context
 	cancel     context.CancelFunc
 	providers  map[string]*providerSearch
+	platforms  []string
 	seen       map[int64]bool
 }
 
 func (a *app) startMultiSearch(r route, d *searchData) {
 	ctx, cancel := context.WithCancel(context.Background())
-	d.multi = &multiSearch{ctx: ctx, cancel: cancel, providers: map[string]*providerSearch{}, seen: map[int64]bool{}}
-	for _, p := range searchPlatforms {
+	platforms := searchPlatforms
+	if r.platform != "" {
+		platforms = []string{r.platform}
+	}
+	d.multi = &multiSearch{ctx: ctx, cancel: cancel, platforms: platforms, providers: map[string]*providerSearch{}, seen: map[int64]bool{}}
+	for _, p := range platforms {
 		d.multi.providers[p] = &providerSearch{next: 1, more: true}
 	}
 	a.moreMultiSearch(r, d)
@@ -99,7 +104,13 @@ func (a *app) moreMultiSearch(r route, d *searchData) {
 	m := d.multi
 	d.page.loading, d.page.err = true, ""
 	var requests []searchRequestPage
-	for _, p := range searchPlatforms {
+	platforms := m.platforms
+	// Older callers/tests constructed multiSearch before platform scoping was
+	// added. Preserve their original all-platform behavior.
+	if len(platforms) == 0 {
+		platforms = searchPlatforms
+	}
+	for _, p := range platforms {
 		state := m.providers[p]
 		if state.more {
 			requests = append(requests, searchRequestPage{p, state.next})
@@ -307,7 +318,15 @@ func applySearchAnswers(query string, d *searchData, requests []searchRequestPag
 		}
 	}
 	sortSearchBatch(query, batch)
-	d.res.Songs = mergeSearchRecordings(d.res.Songs, batch)
+	platforms := m.platforms
+	if len(platforms) == 0 {
+		platforms = searchPlatforms
+	}
+	if len(platforms) == 1 {
+		d.res.Songs = append(d.res.Songs, batch...)
+	} else {
+		d.res.Songs = mergeSearchRecordings(d.res.Songs, batch)
+	}
 	d.res.Total = len(d.res.Songs)
 	for _, state := range m.providers {
 		d.page.more = d.page.more || state.more

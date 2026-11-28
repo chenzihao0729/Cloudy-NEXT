@@ -223,6 +223,56 @@ func TestSuggestionOpensPage(t *testing.T) {
 	}
 }
 
+// Suggestions wait for the completed response before the popup opens, so it
+// does not animate one query row and jump taller when the other rows arrive.
+func TestSuggestionPopupOpensWithCompleteList(t *testing.T) {
+	asked := make(chan string, 1)
+	searchSuggest = func(q string) (netease.Suggestions, error) {
+		asked <- q
+		return netease.Suggestions{}, nil
+	}
+	defer func() { searchSuggest = netease.SearchSuggest }()
+	a := newTestApp()
+	a.settings = defaultSettings()
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+	if err := tt.Click("搜索"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("周杰伦")
+	tt.Frame()
+	if q := wait(t, asked, "suggestions"); q != "周杰伦" {
+		t.Fatalf("suggestions for %q", q)
+	}
+	if _, ok := tt.Find("搜索“周杰伦”"); ok {
+		t.Fatal("query-only suggestion popup opened while results were pending")
+	}
+	a.suggestions.loading = false
+	a.suggestions.items = []suggestion{{key: "artist:1", name: "周杰伦", kind: "歌手"}}
+	settle(tt)
+	if _, ok := tt.Find("搜索“周杰伦”"); !ok {
+		t.Fatal("completed suggestion popup did not open")
+	}
+	if _, ok := tt.Find("歌手：周杰伦"); !ok {
+		t.Fatal("suggestion result did not appear with the query row")
+	}
+	tt.ClickAt(900, 500)
+	tt.Frame()
+	if a.growKeep("suggest").ghost == 0 {
+		t.Fatal("suggestion popup closed without building its closing animation")
+	}
+	settle(tt)
+	if tt.Focused("搜索") {
+		t.Fatal("one outside click left the search input focused")
+	}
+	if a.suggestions.query != "" {
+		t.Fatal("one outside click left the suggestion request active")
+	}
+	if _, ok := tt.Find("搜索“周杰伦”"); ok {
+		t.Fatal("suggestion popup remained after the input lost focus")
+	}
+}
+
 // An artist's 专辑 and 动态 load their first page as they are chosen, the
 // events from the artist's own account; an album opens its page.
 func TestArtistAlbumsAndEvents(t *testing.T) {

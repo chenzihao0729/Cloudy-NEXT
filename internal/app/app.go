@@ -185,18 +185,21 @@ type app struct {
 	albumsCollapsed               bool
 	mineView                      mineView // the search on the listener's page, and the kinds opened on it
 
-	query        string
-	searchBox    ui.Handle
-	filterBox    ui.Handle             // the search among a playlist's songs
-	searches     map[route]*searchData // the results of each search, by its page
-	pageSeen     map[route]time.Time   // when each page kept loaded last showed (trimPageCaches)
-	searched     route                 // the search last shown, which the sidebar goes back to
-	suggestions  suggestState          // what the search field's query may be after
-	suggestShown suggestShown          // what the search field's popup showed last, as it goes
+	query          string
+	searchBox      ui.Handle
+	searchFocus    string                // input, or dismiss after the suggestion popover closes
+	suggestOpen    bool                  // the light-dismiss suggestion popover is open
+	suggestAt      int                   // keyboard-highlighted row, or -1 before the first Down
+	searchPlatform string                // selected search source; empty searches all sources
+	filterBox      ui.Handle             // the search among a playlist's songs
+	searches       map[route]*searchData // the results of each search, by its page
+	pageSeen       map[route]time.Time   // when each page kept loaded last showed (trimPageCaches)
+	searched       route                 // the search last shown, which the sidebar goes back to
+	suggestions    suggestState          // what the search field's query may be after
+	suggestShown   suggestShown          // what the search field's popup showed last, as it goes
 
 	nowPlaying  bool
 	npFull      bool       // Now Playing taking the whole screen
-	fullHintAt  time.Time  // when the bubble telling of F11 first showed in this run
 	sysAccent   string     // the desktop's accent as #RRGGBB, "" where it has none
 	sysOpaque   bool       // the desktop asks for opaque surfaces: Windows's transparency effects off
 	npOpen      bool       // Now Playing as it last showed: open or not

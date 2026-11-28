@@ -213,14 +213,10 @@ func (a *app) qqArtistPage(c *ui.Context) {
 							ui.Text(c, album.date).FontSize(12).TextColor(a.pal.muted).SingleLine().Margin(-6, 0, 0, 0)
 						})
 					}
-					if sourceArtistPlatform(r) == "tx" {
-						card := ui.ButtonBase(c.Key(album.id)).Column().Gap(10).AlignItems(ui.Stretch).FocusRing(false).Label(album.name)
-						content(card)
-						if card.Clicked() {
-							a.open(route{page: pageQQAlbum, sourceID: album.id, query: album.name})
-						}
-					} else {
-						content(ui.Column(c.Key(album.id)).Gap(10).AlignItems(ui.Stretch))
+					card := ui.ButtonBase(c.Key(album.id)).Column().Gap(10).AlignItems(ui.Stretch).FocusRing(false).Label(album.name)
+					content(card)
+					if card.Clicked() {
+						a.open(route{page: pageQQAlbum, platform: sourceArtistPlatform(r), sourceID: album.id, query: album.name})
 					}
 				}
 			})
@@ -234,8 +230,6 @@ func (a *app) qqArtistPage(c *ui.Context) {
 
 func (a *app) qqArtistHeader(c *ui.Context, r route, d *qqArtistData) {
 	p := a.pal
-	platform := sourceArtistPlatform(r)
-	provider := platformName(platform)
 	name := r.query
 	if d.profile.name != "" {
 		name = d.profile.name
@@ -247,7 +241,7 @@ func (a *app) qqArtistHeader(c *ui.Context, r route, d *qqArtistData) {
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
 			ui.Text(c, "歌手").FontSize(12).FontWeight(600).TextColor(p.accent)
 			ui.Text(c, name).FontSize(30).FontWeight(800).LetterSpacing(-0.6).MaxLines(2).LineHeight(1.2)
-			ui.Text(c, fmt.Sprintf("%s · %d 首歌曲 · %d 张专辑", provider, d.total, len(d.profile.albums))).FontSize(13).TextColor(p.muted)
+			ui.Text(c, fmt.Sprintf("%d 首歌曲 · %d 张专辑", d.total, len(d.profile.albums))).FontSize(13).TextColor(p.muted)
 			a.introLine(c, name+" 的介绍", d.profile.description, 0)
 			ui.Row(c).Gap(10).Margin(10, 0, 0, 0).Children(func() {
 				if pillButton(c.Key("play"), iconPlay, "播放", p.accent, p.onAccent).Clicked() {

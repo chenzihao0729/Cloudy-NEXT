@@ -557,7 +557,9 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 					} else {
 						a.artistLinks(c, tr, p.muted, p.text).FontSize(12.5).SingleLine().Shrink(1).MinWidth(0)
 					}
-					if a.route.page == pageSearch || tr.Source != nil {
+					// Source badges explain a merged result. A platform-scoped search
+					// already identifies its source in the search control.
+					if a.route.page == pageSearch && a.route.platform == "" {
 						for _, ref := range searchTrackSources(*tr) {
 							ui.Text(c, ref.Platform).FontSize(9).FontWeight(700).Padding(1, 4).Radius(3).Shrink(0).TextColor(p.accent).Background(p.accent.Alpha(0.12)).Tooltip(platformName(ref.Platform))
 						}

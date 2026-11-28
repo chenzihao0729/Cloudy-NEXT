@@ -10,7 +10,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/netease"
-	"netease-music-mygo/internal/qqmusic"
 	"netease-music-mygo/internal/sourcecatalog"
 )
 
@@ -29,6 +28,11 @@ func (a *app) artistLinks(c *ui.Context, tr *netease.Track, color, hover ui.Colo
 			switch {
 			case tr.PodcastID != 0:
 				a.link(c.Key(i), ar.Name, color, hover, podcast)
+			case a.route.page == pageSearch && a.route.platform != "" && tr.Source != nil && ar.SourceMID != "":
+				// A scoped search is an explicit request for that catalog. Keep
+				// its artist identity instead of resolving a same-name NetEase
+				// artist, which remains useful for merged search results.
+				a.link(c.Key(i), ar.Name, color, hover, route{page: pageQQArtist, platform: tr.Source.Platform, sourceID: ar.SourceMID, query: ar.Name})
 			case ar.SourceMID != "":
 				song, artist := *tr, ar
 				a.artistActionLink(c.Key(i), ar.Name, color, hover, func() { openQQSongArtist(a, song, artist) })
@@ -55,17 +59,16 @@ func (a *app) artistLinks(c *ui.Context, tr *netease.Track, color, hover ui.Colo
 	})
 }
 
-var qqArtistNetEaseSearch = netease.SearchPageContext
 var openQQSongArtist = (*app).openQQArtistForSong
 
-// Resolve the recording first; a same-name singer alone is not sufficient
-// evidence to redirect an external recording to a NetEase artist page.
+// Resolve the recording first; external results stay on their source artist
+// page instead of borrowing a same-name NetEase artist page.
 func (a *app) openQQArtistForSong(song netease.Track, artist netease.Artist) {
 	platform := "tx"
-	if song.Source != nil && (song.Source.Platform == "kw" || song.Source.Platform == "kg" || song.Source.Platform == "mg") {
+	if song.Source != nil && song.Source.Platform != "" {
 		platform = song.Source.Platform
 	}
-	if platform != "tx" && artist.SourceMID != "" {
+	if artist.SourceMID != "" {
 		a.openPage(route{page: pageQQArtist, platform: platform, sourceID: artist.SourceMID, query: artist.Name})
 		return
 	}
@@ -82,10 +85,7 @@ func (a *app) openQQArtistForSong(song netease.Track, artist netease.Artist) {
 			} else if platform != "tx" {
 				rows, _ = sourcecatalog.Search(ctx, platform, song.Name+" "+artist.Name, 10)
 			} else {
-				found, _ := qqmusic.Search(ctx, song.Name+" "+artist.Name, 10)
-				for _, row := range found {
-					rows = append(rows, sourcecatalog.Song{Name: row.Name, Artists: row.Artists, ArtistMIDs: row.ArtistMIDs})
-				}
+				rows, _ = sourcecatalog.Search(ctx, platform, song.Name+" "+artist.Name, 10)
 			}
 			for _, row := range rows {
 				if sourcecatalog.NormalizeTitle(row.Name) != sourcecatalog.NormalizeTitle(song.Name) {
@@ -102,51 +102,15 @@ func (a *app) openQQArtistForSong(song netease.Track, artist netease.Artist) {
 				}
 			}
 		}
-		if platform != "tx" {
-			a.post(func() {
-				if a.route != from {
-					return
-				}
-				if artist.SourceMID == "" {
-					a.toast = "未能确认该歌手的" + platformName(platform) + "身份，请重试"
-					a.redraw()
-					return
-				}
-				a.openPage(route{page: pageQQArtist, platform: platform, sourceID: artist.SourceMID, query: artist.Name})
-			})
-			return
-		}
-		result, err := qqArtistNetEaseSearch(ctx, song.Name+" "+artist.Name, netease.SearchSongs, 20, 0)
-		var id int64
-		if err == nil {
-			for _, candidate := range result.Songs {
-				if !sameSearchRecording(song, candidate) {
-					continue
-				}
-				for _, ar := range candidate.Artists {
-					if ar.ID > 0 && sourcecatalog.SameArtist(ar.Name, artist.Name) {
-						id = ar.ID
-						break
-					}
-				}
-				if id > 0 {
-					break
-				}
-			}
-		}
 		a.post(func() {
 			if a.route != from {
 				return
 			}
-			if id > 0 {
-				a.openPage(route{page: pageArtist, id: id})
+			if artist.SourceMID != "" {
+				a.openPage(route{page: pageQQArtist, platform: platform, sourceID: artist.SourceMID, query: artist.Name})
 			} else {
-				if artist.SourceMID != "" {
-					a.openPage(route{page: pageQQArtist, sourceID: artist.SourceMID, query: artist.Name})
-				} else {
-					a.toast = "未能确认该歌手的QQ音乐身份，请重试"
-					a.redraw()
-				}
+				a.toast = "未能确认该歌手的" + platformName(platform) + "身份，请重试"
+				a.redraw()
 			}
 		})
 	}()

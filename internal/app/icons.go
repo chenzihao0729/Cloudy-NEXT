@@ -1,6 +1,10 @@
 package app
 
-import "github.com/egoist/mygo/ui"
+import (
+	_ "embed"
+
+	"github.com/egoist/mygo/ui"
+)
 
 // Icons drawn on a 24-point grid, in the color of the text: transport
 // controls filled, the rest in a 1.75-point stroke.
@@ -76,6 +80,56 @@ var (
 	iconLink           = strokeIcon(`<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>`)
 	iconAlbum          = strokeIcon(`<circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="2.5"/>`)
 )
+
+// Search platform marks keep the services' brand colours. Kuwo and Migu are
+// bitmaps because their supplied SVGs only wrap embedded raster images, which
+// MyGo deliberately does not render inside SVG documents.
+//
+//go:embed platform_icons/wy.svg
+var platformWYSVG []byte
+
+//go:embed platform_icons/tx.svg
+var platformTXSVG []byte
+
+//go:embed platform_icons/kg.svg
+var platformKGSVG []byte
+
+//go:embed platform_icons/kw.png
+var platformKWPNG []byte
+
+//go:embed platform_icons/mg.png
+var platformMGPNG []byte
+
+//go:embed platform_icons/qs.svg
+var platformQSSVG []byte
+
+var (
+	iconPlatformWY = ui.MustParseSVG(platformWYSVG)
+	iconPlatformTX = ui.MustParseSVG(platformTXSVG)
+	iconPlatformKG = ui.MustParseSVG(platformKGSVG)
+	iconPlatformKW = embeddedBitmap(platformKWPNG)
+	iconPlatformMG = embeddedBitmap(platformMGPNG)
+	iconPlatformQS = ui.MustParseSVG(platformQSSVG)
+)
+
+func searchPlatformMark(c *ui.Context, platform string, size float32) ui.Element {
+	switch platform {
+	case "wy":
+		return ui.Image(c, iconPlatformWY).Size(size, size).Fit(ui.Contain)
+	case "tx":
+		return ui.Image(c, iconPlatformTX).Size(size, size).Fit(ui.Contain)
+	case "kg":
+		return ui.Image(c, iconPlatformKG).Size(size, size).Fit(ui.Contain)
+	case "kw":
+		return ui.Image(c, iconPlatformKW()).Size(size, size).Fit(ui.Contain)
+	case "mg":
+		return ui.Image(c, iconPlatformMG()).Size(size, size).Fit(ui.Contain)
+	case "qs":
+		return ui.Image(c, iconPlatformQS).Size(size, size).Fit(ui.Contain)
+	default:
+		return ui.Icon(c, iconSearch).Size(size, size)
+	}
+}
 
 // iconThumbFill is iconThumb filled, its cuff and hand apart as the outline
 // draws them.

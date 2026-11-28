@@ -1,39 +1,12 @@
 package app
 
-import (
-	"testing"
-	"time"
-)
+import "testing"
 
 // Now Playing has a button for full screen, beside the window's buttons.
 func TestNowPlayingHasFullScreenButton(t *testing.T) {
 	_, tt, _ := coverApp(t)
 	if _, ok := tt.Find("全屏 (F11)"); !ok {
 		t.Fatal("no full screen button in Now Playing")
-	}
-}
-
-// The first time Now Playing opens in a run, a bubble tells of F11, and
-// goes after a while, not to come back as Now Playing opens again.
-func TestFullScreenHintOnce(t *testing.T) {
-	a, tt, _ := coverApp(t)
-	a.fullHintAt = time.Time{} // a run that has not shown it yet
-	tt.Frame()
-	tt.Advance(500 * time.Millisecond)
-	if !tt.HasText("按 F11 全屏，Esc 退出") {
-		t.Fatal("no F11 hint as Now Playing first opened")
-	}
-	tt.Advance(fullHintFor + time.Second)
-	tt.Frame()
-	if tt.HasText("按 F11 全屏，Esc 退出") {
-		t.Fatal("the F11 hint stayed")
-	}
-	a.nowPlaying = false
-	tt.Advance(time.Second)
-	a.nowPlaying = true
-	tt.Advance(time.Second)
-	if tt.HasText("按 F11 全屏，Esc 退出") {
-		t.Fatal("the F11 hint came back in the same run")
 	}
 }
 

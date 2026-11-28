@@ -77,6 +77,29 @@ func TestSearchRecordingMerge(t *testing.T) {
 	}
 }
 
+// A source-scoped search keeps each result bound to that provider instead of
+// merging it with an equivalent recording from another platform.
+func TestSourceScopedSearchKeepsProviderResultsSeparate(t *testing.T) {
+	d := &searchData{multi: &multiSearch{
+		platforms: []string{"tx"},
+		providers: map[string]*providerSearch{"tx": {next: 1, more: true}},
+		seen:      map[int64]bool{},
+	}}
+	qq := providerTrack("tx", sourcecatalog.Song{ID: "qq", Name: "同一首歌", Artists: []string{"歌手"}, Album: "专辑", Duration: 200 * time.Second})
+	applySearchAnswers("同一首歌", d, []searchRequestPage{{"tx", 1}}, map[string]searchAnswer{"tx": {songs: []netease.Track{qq}}})
+	if len(d.res.Songs) != 1 || d.res.Songs[0].Source == nil || d.res.Songs[0].Source.Platform != "tx" {
+		t.Fatalf("source-scoped result lost provider identity: %+v", d.res.Songs)
+	}
+	// A later result from another provider belongs to another source search and
+	// must not be folded into the selected platform's row.
+	d.multi.platforms = []string{"tx"}
+	kg := providerTrack("kg", sourcecatalog.Song{ID: "kg", Name: "同一首歌", Artists: []string{"歌手"}, Album: "专辑", Duration: 200 * time.Second})
+	applySearchAnswers("同一首歌", d, []searchRequestPage{{"tx", 1}}, map[string]searchAnswer{"tx": {songs: []netease.Track{kg}}})
+	if len(d.res.Songs) != 2 || d.res.Songs[1].Source == nil || d.res.Songs[1].Source.Platform != "kg" {
+		t.Fatalf("source-scoped results were merged unexpectedly: %+v", d.res.Songs)
+	}
+}
+
 // A provider that combines performers with Chinese punctuation still merges
 // with a catalog that returns the same performers as separate credits.
 func TestSearchRecordingMergeSplitsChineseArtistSeparators(t *testing.T) {

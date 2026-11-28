@@ -249,7 +249,7 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 		}
 		strip.Children(func() {
 			reveal(ui.Box(c.Key("close-reveal")), pointerIn).Children(func() {
-				if iconButton(c.Key("close"), iconDown, 22, white.Alpha(0.7), "关闭").Clicked() {
+				if iconButton(c.Key("close"), iconDown, 22, white.Alpha(0.7), "收起").Tooltip("收起").Clicked() {
 					a.nowPlaying = false
 				}
 			})
@@ -543,7 +543,11 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 					c.AnimationFrame() // not laid out yet: the next frame places them
 					return
 				}
-				a.lyricTools(c, tr.ID, ui.Rect{X: s.X - r.X, Y: v.Y + v.H - r.Y + 12, W: s.W})
+				at := ui.Rect{X: s.X - r.X, Y: v.Y + v.H - r.Y + 12, W: s.W}
+				if cv := a.npSpot.cover; cv.W > 0 {
+					at.X, at.W = cv.X-r.X, cv.W
+				}
+				a.lyricTools(c, tr.ID, at)
 			}
 		})
 	}

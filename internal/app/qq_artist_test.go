@@ -42,6 +42,53 @@ func TestQQArtistLinkAndBack(t *testing.T) {
 	}
 }
 
+// A QQ-scoped result opens the QQ artist directly; only merged search may
+// resolve the recording to an equivalent NetEase artist page.
+func TestScopedQQArtistLinkKeepsQQIdentity(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.route = route{page: pageSearch, query: "晴天", platform: "tx"}
+	a.qqArtists = map[string]*qqArtistData{"jay-mid": {page: paged{loaded: true}}}
+	song := providerTrack("tx", sourcecatalog.Song{ID: "song", Name: "晴天", Artists: []string{"周杰伦"}, ArtistMIDs: []string{"jay-mid"}})
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.pal = paletteFor(c.Theme())
+		if a.route.page == pageSearch {
+			a.trackRows(c, []netease.Track{song}, true, func(*ui.Context) {})
+		}
+	}, 1200, 800)
+	tt.Frame()
+	if err := tt.Click("周杰伦"); err != nil {
+		t.Fatal(err)
+	}
+	if a.route.page != pageQQArtist || a.route.platform != "tx" || a.route.sourceID != "jay-mid" {
+		t.Fatalf("wrong scoped QQ artist route: %+v", a.route)
+	}
+}
+
+// Provider artist headers show counts without repeating the platform name.
+func TestSourceArtistHeaderOmitsPlatformName(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	r := route{page: pageQQArtist, platform: "tx", sourceID: "jay-mid", query: "周杰伦"}
+	a.route = r
+	a.qqArtists = map[string]*qqArtistData{"jay-mid": {
+		profile: sourceArtistProfile{name: "周杰伦", albums: []sourceArtistAlbum{{id: "album"}}},
+		total:   1012,
+		page:    paged{loaded: true},
+	}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.pal = paletteFor(c.Theme())
+		a.qqArtistPage(c)
+	}, 1200, 800)
+	tt.Frame()
+	if tt.HasText("QQ音乐") {
+		t.Fatal("source artist header still shows the platform name")
+	}
+	if !tt.HasText("1012 首歌曲 · 1 张专辑") {
+		t.Fatal("source artist counts are missing")
+	}
+}
+
 // Selecting an album opens its in-app page and preserves the artist route.
 // Search album clicks previously rendered as plain text for external tracks.
 func TestSearchSourceAlbumClick(t *testing.T) {
@@ -67,6 +114,57 @@ func TestSearchSourceAlbumClick(t *testing.T) {
 	a.back()
 	if a.route.page != pageSearch {
 		t.Fatal("Back did not restore search")
+	}
+}
+
+// Platform-scoped search hides its redundant source badge, while merged
+// search keeps the badge so the result's available catalogs remain visible.
+func TestSearchSourceBadgeOnlyInMergedSearch(t *testing.T) {
+	song := providerTrack("tx", sourcecatalog.Song{ID: "song", Name: "歌曲", Artists: []string{"歌手"}})
+	for _, test := range []struct {
+		name, platform string
+		wantBadge      bool
+	}{
+		{name: "merged", wantBadge: true},
+		{name: "platform", platform: "tx", wantBadge: false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			a := newTestApp()
+			a.settings = defaultSettings()
+			a.route = route{page: pageSearch, query: "歌曲", platform: test.platform}
+			tt := ui.NewTester(func(c *ui.Context) {
+				a.pal = paletteFor(c.Theme())
+				a.trackRows(c, []netease.Track{song}, true, func(*ui.Context) {})
+			}, 1200, 800)
+			tt.Frame()
+			_, got := tt.Find("tx")
+			if got != test.wantBadge {
+				t.Fatalf("source badge visible = %v, want %v", got, test.wantBadge)
+			}
+		})
+	}
+}
+
+// A provider-scoped album click keeps that provider's identity instead of
+// falling back to a QQ Music album search.
+func TestSearchSourceAlbumKeepsProvider(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.route = route{page: pageSearch, query: "歌曲", platform: "kw"}
+	a.qqAlbums = map[string]*qqAlbumData{"kw:album-id": {sourceAlbum: &sourceAlbum{name: "平台专辑"}}}
+	song := providerTrack("kw", sourcecatalog.Song{ID: "song", Name: "歌曲", Artists: []string{"歌手"}, Album: "平台专辑", AlbumMID: "album-id"})
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.pal = paletteFor(c.Theme())
+		if a.route.page == pageSearch {
+			a.trackRows(c, []netease.Track{song}, true, func(*ui.Context) {})
+		}
+	}, 1200, 800)
+	tt.Frame()
+	if err := tt.Click("平台专辑"); err != nil {
+		t.Fatal(err)
+	}
+	if a.route.page != pageQQAlbum || a.route.platform != "kw" || a.route.sourceID != "album-id" {
+		t.Fatalf("wrong provider album route: %+v", a.route)
 	}
 }
 
