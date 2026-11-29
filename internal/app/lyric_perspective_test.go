@@ -165,6 +165,9 @@ func TestLyricToolsWheelValues(t *testing.T) {
 		t.Errorf("click reset scale to %v, want 100%%", got)
 	}
 	click("歌词提前 0.1 秒")
+	if got := loadSettingsFrom(a.settings.path).LyricShift[id]; got != 100 {
+		t.Errorf("clicked shift saved as %d ms, want 100 ms", got)
+	}
 	wheel("恢复歌词时间", 3)
 	if got := a.lyricShift(id); got != 130*time.Millisecond {
 		t.Errorf("the wheel shifted lyrics by %v, want 130 ms", got)

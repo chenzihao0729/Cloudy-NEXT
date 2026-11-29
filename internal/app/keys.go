@@ -280,6 +280,7 @@ func (a *app) lyricTools(c *ui.Context, id int64, at ui.Rect) {
 			if b.Clicked() {
 				a.pressedFrom(b, 13)
 				do()
+				a.settings.save()
 				a.changed()
 			}
 			return b
