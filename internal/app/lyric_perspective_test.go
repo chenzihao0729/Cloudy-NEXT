@@ -149,7 +149,7 @@ func TestLyricToolsWheelValues(t *testing.T) {
 		}
 		tt.Frame()
 		during := loadSettingsFrom(a.settings.path)
-		if during.LyricScale != before.LyricScale || during.LyricShift[id] != before.LyricShift[id] {
+		if during.LyricScale != before.LyricScale || during.LyricShift != before.LyricShift {
 			t.Fatal("the wheel saved settings before it rested")
 		}
 		a.lyricWheelAt = time.Now().Add(-lyricWheelRest)
@@ -165,14 +165,17 @@ func TestLyricToolsWheelValues(t *testing.T) {
 		t.Errorf("click reset scale to %v, want 100%%", got)
 	}
 	click("歌词提前 0.1 秒")
-	if got := loadSettingsFrom(a.settings.path).LyricShift[id]; got != 100 {
+	if got := loadSettingsFrom(a.settings.path).LyricShift; got != 100 {
 		t.Errorf("clicked shift saved as %d ms, want 100 ms", got)
 	}
 	wheel("恢复歌词时间", 3)
 	if got := a.lyricShift(id); got != 130*time.Millisecond {
 		t.Errorf("the wheel shifted lyrics by %v, want 130 ms", got)
 	}
-	if got := loadSettingsFrom(a.settings.path).LyricShift[id]; got != 130 {
+	if got := a.lyricShift(id + 1); got != 130*time.Millisecond {
+		t.Errorf("the global wheel shift applies to another song as %v, want 130 ms", got)
+	}
+	if got := loadSettingsFrom(a.settings.path).LyricShift; got != 130 {
 		t.Errorf("saved shift is %d ms, want 130 ms", got)
 	}
 	click("恢复歌词时间")

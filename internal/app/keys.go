@@ -199,7 +199,10 @@ func (a *app) sleepRow(c *ui.Context, row func(string, string, func())) {
 // lyricShift is how far the lyrics of a song are moved on from what plays,
 // as the listener set them.
 func (a *app) lyricShift(id int64) time.Duration {
-	return time.Duration(a.settings.LyricShift[id]) * time.Millisecond
+	if a.settings.LyricShift != 0 {
+		return time.Duration(a.settings.LyricShift) * time.Millisecond
+	}
+	return time.Duration(a.settings.LyricShiftBySong[id]) * time.Millisecond
 }
 
 // lyricPos is where in the lyrics of the song playing the music is.
@@ -227,16 +230,14 @@ func (a *app) lyricScale() float32 {
 // left as it was.
 func (a *app) lyricTools(c *ui.Context, id int64, at ui.Rect) {
 	s := &a.settings
-	shift := s.LyricShift[id]
+	shift := s.LyricShift
+	if shift == 0 {
+		shift = s.LyricShiftBySong[id]
+	}
 	move := func(by int) {
-		if s.LyricShift == nil {
-			s.LyricShift = map[int64]int{}
-		}
-		if shift += by; shift == 0 {
-			delete(s.LyricShift, id)
-		} else {
-			s.LyricShift[id] = shift
-		}
+		shift += by
+		s.LyricShift = shift
+		s.LyricShiftBySong = nil
 	}
 	size := func(by float64) {
 		s.LyricScale = math.Max(0.7, math.Min(float64(a.lyricScale())+by, 1.6))

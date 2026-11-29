@@ -164,9 +164,12 @@ type settings struct {
 	// Zero is meaningful for both sliders, so keep it when saving.
 	LyricTilt   float64 `json:"lyricTilt"`
 	LyricBounce float64 `json:"lyricBounce"`
-	// LyricShift is how many milliseconds a song's lyrics run early, by its
-	// ID, where they don't keep time with it.
-	LyricShift map[int64]int `json:"lyricShift,omitempty"`
+	// LyricShift is the global number of milliseconds by which lyrics run
+	// early or late. LyricShiftBySong is retained only to read older settings.
+	LyricShift int `json:"lyricShiftGlobal,omitempty"`
+	// LyricShiftBySong contains the pre-1.4 per-song values. New adjustments
+	// replace these with the single global LyricShift value.
+	LyricShiftBySong map[int64]int `json:"lyricShift,omitempty"`
 	// DeskLyrics shows the lyrics in a window of their own, over the others,
 	// at DeskX and DeskY, or at the foot of the screen, DeskScale of their
 	// size as designed. DeskLock lets the pointer through them.
