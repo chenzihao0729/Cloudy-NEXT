@@ -248,6 +248,63 @@ func TestSuggestionOpensPage(t *testing.T) {
 	}
 }
 
+// Opening the platform picker closes search history instead of stacking both popovers.
+func TestSearchPlatformPickerClosesHistory(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.SearchHistory = []string{"周杰伦"}
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+	if err := tt.Click("搜索"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.suggestOpen {
+		t.Fatal("search history did not open")
+	}
+	if err := tt.Click("搜索平台：全部平台"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if a.suggestOpen || a.searchFocus == "input" || tt.Focused("搜索") {
+		t.Fatalf("platform picker kept search input focused: suggestions=%v focus=%q", a.suggestOpen, a.searchFocus)
+	}
+	if _, ok := tt.Find("QQ音乐"); !ok {
+		t.Fatal("platform picker did not remain open")
+	}
+}
+
+// Closing the platform picker keeps history shut until the search field is clicked again.
+func TestClosingSearchPlatformPickerDoesNotReopenHistory(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.SearchHistory = []string{"周杰伦"}
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+	if err := tt.Click("搜索"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("搜索平台：全部平台"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.ClickAt(1100, 700)
+	tt.Frame()
+	tt.Frame()
+	if a.suggestOpen || a.platformOpen || tt.Focused("搜索") {
+		t.Fatalf("outside click left search UI open: history=%v platform=%v focused=%v", a.suggestOpen, a.platformOpen, tt.Focused("搜索"))
+	}
+	if err := tt.Click("搜索"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.suggestOpen {
+		t.Fatalf("an explicit search-field click did not reopen history: platformOpen=%v focus=%q focused=%v open=%v", a.platformOpen, a.searchFocus, tt.Focused("搜索"), a.suggestOpen)
+	}
+}
+
 // Choosing a song suggestion searches the complete displayed identity, so
 // songs sharing a title are narrowed by the suggested artist.
 func TestSongSuggestionSearchesTitleAndArtist(t *testing.T) {

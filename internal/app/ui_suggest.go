@@ -113,14 +113,14 @@ func (a *app) searchField(c *ui.Context) {
 		field.Background(p.hover).Border(1, p.hairline)
 	}
 	field.Children(func() {
-		a.searchPlatformPicker(c)
+		platformOpen := a.searchPlatformPicker(c)
 		in := ui.TextInputBase(c.Key(searchInputKey{a.searchInputGen}), &a.query).Bind(&a.searchBox).FocusBind(&a.searchFocus, "input").Grow(1).MinWidth(0).
 			Placeholder("搜索歌曲、歌手、播客").FontSize(13).Label("搜索")
 		a.songRecognitionButton(c)
 		q := strings.TrimSpace(a.query)
 		s := &a.suggestions
 		focused := in.Focused()
-		if focused && q != "" {
+		if focused && !platformOpen && q != "" {
 			a.suggest(q)
 		}
 		// A non-empty popup opens only after its suggestions are complete.
@@ -136,7 +136,7 @@ func (a *app) searchField(c *ui.Context) {
 			}
 		}
 		// Empty, it lists the searches before, if any.
-		if q == "" && focused && len(a.settings.SearchHistory) > 0 {
+		if q == "" && focused && !platformOpen && len(a.settings.SearchHistory) > 0 {
 			if !a.suggestOpen {
 				a.suggestAt = -1
 			}
@@ -254,7 +254,7 @@ var searchPlatformOptions = []searchPlatformOption{
 
 // searchPlatformPicker keeps the source switch on the search icon, using
 // the same growing pane and highlighted rows as the other app selects.
-func (a *app) searchPlatformPicker(c *ui.Context) {
+func (a *app) searchPlatformPicker(c *ui.Context) bool {
 	p := a.pal
 	before := a.searchPlatform
 	sel := ui.SelectBase(c.Key("search-platform"), &a.searchPlatform)
@@ -277,6 +277,24 @@ func (a *app) searchPlatformPicker(c *ui.Context) {
 	})
 	key := "search-platform"
 	open := sel.Open()
+	if a.platformOpen && !open {
+		// Closing the source menu must not reveal history merely because the
+		// menu kept the editor active. History returns on an explicit click.
+		a.searchFocus = ""
+		a.searchBox.CancelFocus(c)
+		a.suggestOpen = false
+		a.growShut("suggest")
+	}
+	a.platformOpen = open
+	if open && a.suggestOpen {
+		// The source menu and search history occupy the same area. Opening
+		// the source menu dismisses the history on that same click, while
+		// the query remains ready to type.
+		a.suggestOpen = false
+		a.dismissSuggestions()
+		a.growShut("suggest")
+		a.searchFocus = ""
+	}
 	grown := a.growK(c, key, open, growOpen)
 	from := trigger.Bounds()
 	const rowH, rowGap, pad, width = float32(32), float32(1), float32(6), float32(178)
@@ -316,7 +334,7 @@ func (a *app) searchPlatformPicker(c *ui.Context) {
 		}))
 	}
 	if before == a.searchPlatform {
-		return
+		return open
 	}
 	if a.route.page == pageSearch {
 		r := a.route
@@ -324,6 +342,7 @@ func (a *app) searchPlatformPicker(c *ui.Context) {
 		r.platform = a.searchPlatform
 		a.searchFor(r)
 	}
+	return open
 }
 
 // choose goes where the option chosen in the search field's popup goes.

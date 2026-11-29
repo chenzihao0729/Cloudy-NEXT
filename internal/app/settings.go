@@ -364,6 +364,7 @@ type settings struct {
 func defaultSettings() settings {
 	s := baseSettings()
 	s.TaskbarProgress = true
+	s.UpdateChecks = true
 	s.DeskTrans, s.DeskNext = true, true
 	s.OtherCacheMB = 200
 	return s

@@ -199,6 +199,7 @@ type app struct {
 	suggestOpen    bool                  // the light-dismiss suggestion popover is open
 	suggestAt      int                   // keyboard-highlighted row, or -1 before the first Down
 	searchPlatform string                // selected search source; empty searches all sources
+	platformOpen   bool                  // the search source menu was open in the previous frame
 	filterBox      ui.Handle             // the search among a playlist's songs
 	searches       map[route]*searchData // the results of each search, by its page
 	pageSeen       map[route]time.Time   // when each page kept loaded last showed (trimPageCaches)
