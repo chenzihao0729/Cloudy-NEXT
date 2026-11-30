@@ -15,6 +15,7 @@ import (
 var Icon []byte
 
 // RoundIcon is the circular logo used inside the application.
+//
 //go:embed amicon-c.png
 var RoundIcon []byte
 
