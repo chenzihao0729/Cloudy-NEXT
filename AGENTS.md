@@ -24,6 +24,29 @@ The app's state is read and changed on the main thread only, so it has no locks.
 
 MyGo is our fork, github.com/nya-owo/mygo, pinned by the `replace` in `go.mod`; the Windows taskbar thumbnail, tray, Windows 10 frame and update mirrors live there. Upstream egoist/mygo has moved far ahead: take single fixes from it by cherry-pick, don't merge it.
 
+## How changes land
+
+Decided 2026-11-28: issue → a small branch → a pull request → CI → the check its level asks for → merge. A pull request is the habit, not enforced: GitHub only refuses a force push to main and its deletion. The thanks wall's supporters, a release's version commit, and small changes to docs or the README go straight to main, as does anything the owner says to push. Code goes through a pull request.
+
+- **One change, one branch, one pull request**, off `fork/main` in a worktree of its own. Unrelated work is another pull request. A big feature lands in steps that each work, not as one commit of ninety files. Name the issue (`Fixes #93`), so that merging closes it.
+- What is to be done lives in GitHub issues, labeled (`bug`, `enhancement`), not in local notes. Security problems and anything about the owner's account stay out of them.
+- A pull request says what changed, its level, and how it was checked. Review the diff yourself before asking for anyone's eyes, and fix what you find.
+- A change to the framework is pushed to its own branch of nya-owo/mygo and pinned in `go.mod` first: CI builds with neither `go.work` nor local paths.
+- **Who checks it** goes by its level. In doubt, or when it fits two, take the higher:
+
+  | Level | What | Before it merges |
+  |---|---|---|
+  | A | Logic, crashes, data, tests, CI, docs: what a test or the code itself proves | CI passes; a test reproduces the bug, where one can |
+  | B | Ordinary interface that follows `docs/ui.md` | A, and pictures of before and after (both themes, and over Now Playing or with glass off where it shows there), from the isolated profile of `cloudy-dev`; the owner looks at the pictures |
+  | C | Motion, glass and liquid, sound, new features, a new look, anything that acts on the account or deletes | B, and a test build that the owner tries. Several C changes go in one test build |
+
+- A may be merged without asking once CI passes: watch the run, then `gh pr merge <number> --squash`. GitHub doesn't hold the merge back, so `--auto` would merge at once. B and C wait for the owner's yes. Releases, replies to people and changes to the repository's settings always do.
+- Merge with a squash, so that a change reverts as one commit. Pull requests of others keep their commits and authorship.
+- Others' pull requests: let CI run (a first-time contributor's waits for approval) and leave a review on GitHub before merging. Never merge one whose CI hasn't run.
+- Commits are by `nya-owo <351638786+nya-owo@users.noreply.github.com>`, never a real address.
+- Between releases, a preview (`preview.yml`, once a day by itself when main changed the app) gives what main holds to the listeners who chose 预览版, so that the owner isn't the only one who tries it. What acts on the account, deletes, or touches the updates is still tried by the owner before it merges.
+- Release what has been in previews for three to five days (RELEASING.md, "The two channels"). Only a crash, lost data or a broken update goes out at once.
+
 ## The interface
 
 Read `docs/ui.md` before changing how anything looks or moves: colors, panes and glass, corners, type, controls and motion, each marked as a rule (decided or tested) or as practice. In short:
@@ -40,7 +63,7 @@ The settings follow one design (decided 2026-11-28, revised the same day; mockup
 - **A row is its name and one control**, 48 px high (`plainRow`). Nothing grey under the name and nothing under the cards: what a setting does is its `desc`, shown as the pointer rests on the name and while searching. Only a caution (`warn`) shows under it. How things stand ("已用 76 MB", "已加入", how long 定时关闭 has left) is the row's value, at its end (`stateRow`). There is no group footnote and no line under a page's title: what a group would have said goes in its rows' `desc`. No ⓘ: a `tip` joins the name's tooltip.
 - **Four controls, no other kind on a row:**
   - a switch, `k.toggle`;
-  - a segmented control, `k.pick` (by index): for two or three choices of four characters at most with no membership tag, as 滚动 / 透视 or 隐藏到托盘 / 退出; `k.pickIcons` for icons named by labels, as 外观's sun, moon and screen;
+  - a segmented control, `k.pick` (by index): for two or three choices of four characters at most with no membership tag, as 滚动 / 透视 or 隐藏到托盘 / 退出; `k.pickTips` when each choice needs a line of explaining, said as the pointer rests on it (稳定版 / 预览版); `k.pickIcons` for icons named by labels, as 外观's sun, moon and screen;
   - a value and its ⌄, no capsule round it, for the rest: `k.choose` (a choice), `k.menu` (a value with actions, as a folder's path with 在资源管理器中打开 / 更改位置…). A select outside the kit in a row uses `a.valueSelect`, never the capsule `paneSelect`. Its ⌄ points up where the list opens upward (`selectOpensUp`);
   - an action, its words with no capsule: `k.button` in the accent; `danger` greys it, red under the pointer; one that takes something away for good is `k.confirm`, which asks again. Adding to a list is a row of its own, `k.addRow` (+ and words in the accent).
 - A second control means a sub-row (`k.sub`), shown when it applies: 音效 is a switch, its 调节… a sub-row under it.
@@ -86,4 +109,4 @@ Only write a test for behaviour that can actually break. If the code under test 
 - Live tests that call NetEase skip unless `LIVE` is set.
 - Look at visuals instead of asserting on them. The `NM_FRAMES` tests save PNGs into that directory and skip when it isn't set. Check pixels only for coverage, such as whether a layer still covers the window.
 - Start each test with a one-sentence comment saying the behaviour it checks, in the style of the code.
-- Run `go test ./internal/...` before committing, and run a new UI test with `-count=5`. Fix or delete a flaky test; don't retry it.
+- Before committing, run `go vet ./internal/...` and the tests of what changed (`go test ./internal/app -run '...'`), and a new UI test with `-count=5`. The pull request runs them all. `go run ./scripts/testshard` runs all of internal/app here, in eight processes at once. Fix or delete a flaky test; don't retry it.

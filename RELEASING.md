@@ -9,7 +9,11 @@ Cloudy is released from `nya-owo/cloudy`, the remote called `fork` in the local 
    git worktree add -b claude/<work> ../wt-<work> fork/main
    ```
 
-   Commit the work there, and run `go vet ./internal/...` and `go test -timeout 45m ./internal/...` (internal/app alone takes over go test's default 10 minutes). The Test workflow runs the same on every push to main.
+   The release holds what is on main (AGENTS.md, "How changes land"). Its Test run must have passed on the commit released; the suite isn't run again here:
+
+   ```bash
+   gh run list --repo nya-owo/cloudy --workflow test.yml --branch main -L1
+   ```
 
 2. Bump `version` in `mygo.json`, and add a `## 1.2.7` section at the top of `CHANGELOG.md` saying, in Chinese, what changed for people using the app since the last release (`git log v1.2.6..HEAD`). Commit both in a commit titled just the version, e.g. `1.2.7`. MyGo's updater shows that section in the app's update window, and the release page takes it as its notes; the release fails without one.
 
@@ -34,7 +38,7 @@ Cloudy is released from `nya-owo/cloudy`, the remote called `fork` in the local 
    gh run watch "$(gh run list --repo nya-owo/cloudy --workflow release.yml -L1 --json databaseId -q '.[0].databaseId')" --repo nya-owo/cloudy --exit-status
    ```
 
-   If it fails, don't publish; fix it first. The release should hold the two Windows installers (`Cloudy-<version>-amd64-windows-setup.exe`, `-arm64-windows-setup.exe`; mygo uploads them as `cloudy-setup-*.exe` and the "Name the installers" step renames them, so that GitHub, listing files by name, shows the six installers first) and what installed apps update from (`update-windows-*.json` and the `.tar.gz` archives). `.github/workflows/release-macos.yml` runs independently on the same `v*` tag (and can be re-run via `workflow_dispatch` with a `tag` input) to upload the experimental macOS disk images (`Cloudy-<version>-arm64-macos.dmg`, `-amd64-macos.dmg`), `.tar.gz` archives, and `update-darwin-*.json` manifests to the same release without blocking Windows. When GitHub has no macOS arm64 runner to give, run `.github/workflows/release-macos-intel.yml` by hand with the tag instead (the same build on an Intel runner; the app then has the plain .icns icon, without Xcode 26). `.github/workflows/release-linux.yml` does the same for Linux: the `.deb` packages (`Cloudy-<version>-amd64-linux.deb`, `-arm64-linux.deb`), the `linux-*.tar.gz` archives, `install.sh` (which installs on Linux and macOS) and `update-linux-*.json`. Check that both ran; a failed one can be run again with its `tag` input after the release is published, since the manifests go up last.
+   If it fails, don't publish; fix it first. The release should hold the two Windows installers (`Cloudy-<version>-amd64-windows-setup.exe`, `-arm64-windows-setup.exe`; mygo uploads them as `cloudy-setup-*.exe` and the "Name the installers" step renames them, so that GitHub, listing files by name, shows the six installers first) and what installed apps update from (`update-windows-*.json`, the `.tar.gz` archives, and the `-from-<version>.delta` files, about a megabyte each, which the versions they name download instead of the archive; they fall back to it, and the archives of earlier versions must stay for the next deltas). `.github/workflows/release-macos.yml` runs independently on the same `v*` tag (and can be re-run via `workflow_dispatch` with a `tag` input) to upload the experimental macOS disk images (`Cloudy-<version>-arm64-macos.dmg`, `-amd64-macos.dmg`), `.tar.gz` archives, and `update-darwin-*.json` manifests to the same release without blocking Windows. When GitHub has no macOS arm64 runner to give, run `.github/workflows/release-macos-intel.yml` by hand with the tag instead (the same build on an Intel runner; the app then has the plain .icns icon, without Xcode 26). `.github/workflows/release-linux.yml` does the same for Linux: the `.deb` packages (`Cloudy-<version>-amd64-linux.deb`, `-arm64-linux.deb`), the `linux-*.tar.gz` archives, `install.sh` (which installs on Linux and macOS) and `update-linux-*.json`. Check that both ran; a failed one can be run again with its `tag` input after the release is published, since the manifests go up last.
 
 5. Publish the draft and mark it latest. Installed apps update to it from then on:
 
@@ -53,6 +57,25 @@ Cloudy is released from `nya-owo/cloudy`, the remote called `fork` in the local 
    ```
 
 The `website/` directory is the original project's site and is not deployed.
+
+## The two channels
+
+Listeners choose 稳定版 or 预览版 in 设置 → 关于 → 更新 (Windows; `internal/app/channel.go`). 稳定版 updates to the latest release, 预览版 to the newer of it and the newest preview. Going back to the release is offered only when a listener on a preview chose 稳定版 and asked for a check.
+
+- **Versions**: `NEXT_VERSION` holds the release that previews lead to, such as 1.4.5 after 1.4.2: previews are `1.4.5-preview.N`, N from 1 and one above the last tag of them, and the versions between (1.4.3, 1.4.4) are for fixes, made on a branch off the release's tag with the fix cherry-picked from main, so that previews stay newer than it. The fix must be on main too: previews get it from there. Raise `NEXT_VERSION` in the same commit that bumps `version` to it (1.4.5, then 1.4.10): `preview.yml` refuses one that is not above the release.
+- **Release** what has been in previews, unchanged, for three to five days with no report of a crash or lost data, at the owner's yes.
+
+`preview.yml` publishes a preview once a day (about midnight in Beijing) when main changed the app since the last one, of the newest commit whose tests passed; the owner allowed that once for all. By hand:
+
+```bash
+gh workflow run preview.yml --repo nya-owo/cloudy -f notes="要大家试什么"
+```
+
+A preview is the prerelease `preview-1.4.5-preview.N`, its notes the titles of the commits. Installed previews find it by the manifests in the prerelease tagged `preview`: never delete that one, nor the last few previews, which its manifests name and the next deltas are made from. A bad preview is replaced by the next, not withdrawn: revert on main, then start the workflow. Check what it offers:
+
+```bash
+curl -sL https://github.com/nya-owo/cloudy/releases/download/preview/update-windows-amd64.json
+```
 
 ## The speech recognition libraries
 

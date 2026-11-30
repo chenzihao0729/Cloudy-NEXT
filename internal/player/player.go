@@ -79,6 +79,7 @@ type Player struct {
 	radio    string
 	feed     func(got func([]netease.Track))
 	radioGen int  // counts radios, to drop what an old one gives
+	choice   int  // counts what the listener chose to play (Choice)
 	feeding  bool // the feed is asked
 	awaiting bool // at the queue's end, for what the feed gives
 
@@ -124,6 +125,7 @@ type Player struct {
 
 	lyrics       []lyrics.Line
 	lyricsLoaded bool
+	lyricsGen    int // counts loads of the lyrics, to drop what an old one gives
 
 	// pending holds a seek asked for while the track loads.
 	pending time.Duration
@@ -278,6 +280,9 @@ func (p *Player) ended() {
 
 // PlayQueue replaces the queue with tracks and plays the one at start.
 func (p *Player) PlayQueue(tracks []netease.Track, start int) {
+	if len(tracks) > 0 {
+		p.choice++
+	}
 	p.playQueue(tracks, start, 0)
 }
 
@@ -345,6 +350,7 @@ func (p *Player) RadioFrom(name string, tracks []netease.Track, feed func(got fu
 // AttachRadio makes the queue the radio name's, which feed goes on with,
 // as after restoring a session that played it.
 func (p *Player) AttachRadio(name string, feed func(got func([]netease.Track))) {
+	p.choice++
 	p.endRadio()
 	p.radio, p.feed = name, feed
 	p.refill()
@@ -386,6 +392,10 @@ func (p *Player) Radio() string { return p.radio }
 // RadioGeneration changes when a queue or a radio replaces the current one.
 // A pending first radio response must not replace that newer selection.
 func (p *Player) RadioGeneration() int { return p.radioGen }
+
+// Choice changes as the listener chooses what to play: a queue, a song, a
+// radio. It stays as one song follows another, or is skipped to.
+func (p *Player) Choice() int { return p.choice }
 
 // refill asks the radio for more once the queue is near its end.
 func (p *Player) refill() {
@@ -596,6 +606,7 @@ func (p *Player) Prev() {
 func (p *Player) Jump(i int) {
 	for k, v := range p.order {
 		if v == i {
+			p.choice++
 			p.load(k)
 			return
 		}
@@ -938,11 +949,6 @@ func (p *Player) loadAttempt(at, skipped int, play bool, from time.Duration, dir
 	// What the preload has in already shows at once.
 	if pre != nil {
 		select {
-		case <-pre.words:
-			p.lyrics, p.lyricsLoaded = pre.lines, true
-		default:
-		}
-		select {
 		case <-pre.art:
 			if pre.coverErr == nil {
 				p.announce(&t, pre.cover)
@@ -972,38 +978,13 @@ func (p *Player) loadAttempt(at, skipped int, play bool, from time.Duration, dir
 			}
 		}()
 	}
-	if !p.lyricsLoaded {
-		go func() {
-			var lines []lyrics.Line
-			if pre != nil {
-				<-pre.words
-				lines = pre.lines
-			} else {
-				lines = fetchLyrics(t)
-			}
-			p.post(func() {
-				if gen == p.gen {
-					p.lyrics = lines
-					p.lyricsLoaded = true
-				}
-			})
-			// Shown already, the lines are swapped for ones sung word by
-			// word if another source has them.
-			if wantsMoreWords(t, lines) || wantsFoundLyrics(t, lines) {
-				if more := MoreWords(t); len(more) > 0 {
-					more = lyrics.KeepTranslations(more, lines)
-					p.post(func() {
-						if gen == p.gen {
-							p.lyrics = more
-							if p.Changed != nil {
-								p.Changed()
-							}
-						}
-					})
-				}
-			}
-		}()
+	var words *lyricsLoad
+	if pre != nil {
+		words = pre.words
+	} else {
+		words = startLyrics(t)
 	}
+	p.showLyrics(t, words)
 
 	// A preload with its audio in plays now, with no wait for a post:
 	// the end of one track runs into the start of the next.
@@ -1127,8 +1108,6 @@ var songURL = netease.SongURLContext
 
 // lyricsOf fetches a song's lyrics; tests keep it off the network.
 var lyricsOf = netease.LyricsWithRoman
-
-var errNoLyrics = errors.New("player: no lyrics")
 
 // openLocal opens the song in the file at path, of a format local.Playable
 // takes.
@@ -1331,26 +1310,6 @@ func (p *Player) RefreshCover() {
 		p.post(func() {
 			if gen == p.gen {
 				p.announce(&t, cover)
-			}
-		})
-	}()
-}
-
-// ReloadLyrics fetches the lyrics of what plays again, as the listener
-// chose lyrics of their own for it or put them away.
-func (p *Player) ReloadLyrics() {
-	if p.track == nil {
-		return
-	}
-	t, gen := *p.track, p.gen
-	go func() {
-		lines := fetchLyrics(t)
-		p.post(func() {
-			if gen == p.gen {
-				p.lyrics, p.lyricsLoaded = lines, true
-				if p.Changed != nil {
-					p.Changed()
-				}
 			}
 		})
 	}()

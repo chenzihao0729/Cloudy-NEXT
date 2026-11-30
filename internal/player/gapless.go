@@ -26,6 +26,7 @@ const preloadLead = 20 * time.Second
 type preload struct {
 	at     int
 	id     int64
+	track  netease.Track
 	level  string
 	cancel context.CancelFunc
 
@@ -34,8 +35,7 @@ type preload struct {
 	s     stream
 	err   error
 
-	words chan struct{}
-	lines []lyrics.Line
+	words *lyricsLoad
 
 	art      chan struct{}
 	cover    []byte
@@ -67,17 +67,13 @@ func (n *preload) discard() {
 func (p *Player) startPreload(at int) {
 	t := p.queue[p.order[at]]
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	n := &preload{at: at, id: t.ID, level: p.level(), cancel: cancel,
-		audio: make(chan struct{}), words: make(chan struct{}), art: make(chan struct{})}
+	n := &preload{at: at, id: t.ID, track: t, level: p.level(), cancel: cancel,
+		audio: make(chan struct{}), words: startLyrics(t), art: make(chan struct{})}
 	p.pre = n
 	go func() {
 		defer close(n.audio)
 		defer cancel()
 		n.info, n.s, n.err = p.openContext(ctx, t, n.level)
-	}()
-	go func() {
-		defer close(n.words)
-		n.lines = fetchLyrics(t)
 	}()
 	go func() {
 		defer close(n.art)
@@ -115,32 +111,109 @@ func (p *Player) level() string {
 	return "exhigh"
 }
 
-// fetchLyrics fetches a track's lyrics. A downloaded song is still
-// NetEase's, whose lyrics it fetches; a file put in the folder by hand has
-// only the .lrc beside it, if any, or those written into it, which is also
-// what a downloaded song falls back to offline, or when NetEase has none.
-func fetchLyrics(t netease.Track) []lyrics.Line {
-	if lines := ownLyrics(t); len(lines) > 0 {
-		return lines
+// A lyricsLoad is a track's lyrics on their way, in lines once done closes.
+type lyricsLoad struct {
+	done  chan struct{}
+	lines []lyrics.Line
+}
+
+func startLyrics(t netease.Track) *lyricsLoad {
+	l := &lyricsLoad{done: make(chan struct{})}
+	go func() {
+		defer close(l.done)
+		l.lines = fetchLyrics(t)
+	}()
+	return l
+}
+
+// showLyrics shows the lyrics of t, what plays, as from has them, then ones
+// sung word by word in their place if another source has them: unless t
+// plays no more, or its lyrics are asked for again meanwhile.
+func (p *Player) showLyrics(t netease.Track, from *lyricsLoad) {
+	p.lyricsGen++
+	gen, load := p.gen, p.lyricsGen
+	show := func(lines []lyrics.Line, tell bool) {
+		p.post(func() {
+			if gen != p.gen || load != p.lyricsGen {
+				return
+			}
+			p.lyrics, p.lyricsLoaded = lines, true
+			if tell && p.Changed != nil {
+				p.Changed()
+			}
+		})
 	}
-	var lines []lyrics.Line
-	var err error = errNoLyrics
+	again := p.lyricsLoaded
+	shown := false
+	select {
+	case <-from.done:
+		// What a preload has in already shows at once.
+		p.lyrics, p.lyricsLoaded, shown = from.lines, true, true
+	default:
+	}
+	go func() {
+		<-from.done
+		lines := from.lines
+		if !shown {
+			show(lines, again)
+		}
+		if wantsMoreWords(t, lines) || wantsFoundLyrics(t, lines) {
+			if more := MoreWords(t); len(more) > 0 {
+				show(lyrics.KeepTranslations(more, lines), true)
+			}
+		}
+	}()
+}
+
+// ReloadLyrics fetches again the lyrics of what plays, and of what is loaded
+// to play next, if changed says so of them: the listener chose lyrics of
+// their own for it or put them away.
+func (p *Player) ReloadLyrics(changed func(netease.Track) bool) {
+	if n := p.pre; n != nil && changed(n.track) {
+		n.words = startLyrics(n.track)
+	}
+	if p.track != nil && changed(*p.track) {
+		p.showLyrics(*p.track, startLyrics(*p.track))
+	}
+}
+
+// fetchLyrics fetches a track's lyrics, or none.
+func fetchLyrics(t netease.Track) []lyrics.Line {
+	lines, _ := FetchLyrics(t, lyricsOf)
+	return lines
+}
+
+// FetchLyrics fetches a track's lyrics, as they play and as they are saved:
+// those the listener chose for it, before any other. A downloaded song is
+// still NetEase's, whose lyrics of gives; a file put in the folder by hand
+// has only the .lrc beside it, if any, or those written into it, which is
+// also what a downloaded song falls back to offline, or when NetEase has
+// none. The error is of's, where nothing else has any.
+func FetchLyrics(t netease.Track, of func(id int64) (netease.LyricTexts, error)) ([]lyrics.Line, error) {
+	if lines := ownLyrics(t); len(lines) > 0 {
+		return lines, nil
+	}
+	var err error
 	if t.ID > 0 {
 		var got netease.LyricTexts
-		if got, err = lyricsOf(t.ID); err == nil {
-			lines = lyrics.AddRoman(lyrics.Build(got.LRC, got.Translation, got.YRC), got.Roman)
+		if got, err = of(t.ID); err == nil {
+			if lines := lyrics.AddRoman(lyrics.Build(got.LRC, got.Translation, got.YRC), got.Roman); len(lines) > 0 {
+				return lines, nil
+			}
 		}
 	}
-	if len(lines) == 0 && t.LocalPath != "" {
+	if t.LocalPath != "" {
 		if b, e := os.ReadFile(strings.TrimSuffix(t.LocalPath, filepath.Ext(t.LocalPath)) + ".lrc"); e == nil {
-			lines = lyrics.FromText(string(b))
+			if lines := lyrics.FromText(string(b)); len(lines) > 0 {
+				return lines, nil
+			}
 		}
-		if len(lines) == 0 {
-			// Lyrics a tagging app wrote into the file itself.
-			lines = lyrics.FromText(local.LyricsOf(t.LocalPath))
+		// Lyrics a tagging app wrote into the file itself.
+		if lines := lyrics.FromText(local.LyricsOf(t.LocalPath)); len(lines) > 0 {
+			return lines, nil
 		}
 	}
-	return lines
+	return nil, err
 }
 
 // OwnLyrics, if set, returns the lyrics the listener chose for t, an .lrc

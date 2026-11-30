@@ -129,6 +129,14 @@ try {
   assert.equal((await state()).settings, true, "the swipe left Settings");
   console.log("Settings scroll and finger swipe verified");
 
+  // The update channels, on Windows, where previews are made.
+  if (process.platform === "win32") {
+    const about = r => r.nodes.find(n => n.label === "设置分类：关于" && !n.offscreen);
+    await input("activate", { element: about(await until(() => readNodes("设置分类：关于"), about, "about category not found")).id });
+    await until(() => readNodes("预览版"), r => r.nodes.some(n => n.label === "预览版"), "no update channel in Settings");
+    console.log("Update channels verified");
+  }
+
   await app("navigate", { page: "downloads" });
   assert.equal((await state()).page, "downloads");
   await app("play_sample");
@@ -223,6 +231,7 @@ try {
     await app("open_song_recognition");
     assert.equal((await state()).song_recognition, true);
     await until(() => readNodes("开始识曲"), r => r.nodes.some(n => n.label === "开始识曲" && !n.offscreen), "song recognition dialog did not show its start button");
+    await until(() => readNodes("识曲记录"), r => r.nodes.some(n => n.label === "识曲记录" && !n.offscreen), "song recognition dialog did not offer its records");
     await app("close_song_recognition");
     await until(state, s => !s.song_recognition, "song recognition dialog did not close");
     console.log("Song recognition dialog verified");

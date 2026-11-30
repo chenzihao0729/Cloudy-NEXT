@@ -47,9 +47,27 @@ func (a *app) boot() {
 	}()
 }
 
+// nextLogin ends the login so far: what was asked for it comes to nothing,
+// and what it still sends stops.
+func (a *app) nextLogin() {
+	a.accountGen++
+	if a.loginDone != nil {
+		close(a.loginDone)
+		a.loginDone = nil
+	}
+}
+
+// loginEnds is closed once another login takes the place of this one.
+func (a *app) loginEnds() <-chan struct{} {
+	if a.loginDone == nil {
+		a.loginDone = make(chan struct{})
+	}
+	return a.loginDone
+}
+
 // signedIn shows what is personal to prof, or to nobody.
 func (a *app) signedIn(prof *netease.Profile) {
-	a.accountGen++
+	a.nextLogin()
 	a.privKnown = nil
 	a.resetPrivateMessages()
 	for _, e := range a.likeEdits {
@@ -67,7 +85,7 @@ func (a *app) signedIn(prof *netease.Profile) {
 	a.restoreSession()
 	a.restoreDownloadQueue()
 	a.uploadsFor(prof)
-	a.mine, a.saved, a.recPlaylists, a.liked = nil, nil, nil, nil
+	a.mine, a.saved, a.recPlaylists, a.daily, a.liked = nil, nil, nil, nil, nil
 	a.likeEdits, a.redCounts, a.playlistAt = nil, nil, nil
 	a.likeRevision++
 	a.likeBatches = 0
@@ -181,8 +199,9 @@ func (a *app) closeLoginSoon(gen int) {
 
 func (a *app) signOut() {
 	a.login.gen++
+	// First, so that what signedIn(nil) loads is nobody's.
+	netease.Logout()
 	a.signedIn(nil)
-	go netease.Logout()
 }
 
 // askSignOut asks before signing out: next to the listener's own page in the
