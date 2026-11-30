@@ -103,7 +103,9 @@ func (a *app) startCheck(auto bool) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		up, err := checkUpdate(ctx)
-		a.post(func() { a.checkedUpdates(up, err) })
+		a.post(func() {
+			a.checkedUpdates(up, err)
+		})
 	}()
 }
 

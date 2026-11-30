@@ -170,9 +170,14 @@ func (a *app) dropOwnLyrics(t netease.Track) {
 	a.lyricsChanged(t)
 }
 
-// lyricsChanged loads the lyrics of t again if it is what plays.
+// lyricsChanged loads the lyrics of t again if it is what plays, or plays
+// next.
 func (a *app) lyricsChanged(t netease.Track) {
-	if cur := a.pl.Current(); cur != nil && ownLyricsKey(*cur) == ownLyricsKey(t) {
+	key := ownLyricsKey(t)
+	if key == "" {
+		return
+	}
+	if current := a.pl.Current(); current != nil && ownLyricsKey(*current) == key {
 		a.pl.ReloadLyrics()
 	}
 }

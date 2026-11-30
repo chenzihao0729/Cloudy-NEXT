@@ -100,6 +100,9 @@ type app struct {
 
 	profile    *netease.Profile
 	accountGen int // rejects results from an earlier login, including the same account
+	// loginDone is closed as another login takes the place of the one in
+	// accountGen: work sent in steps stops, not to go on as another account.
+	loginDone chan struct{}
 	// privAsked is when NetEase was last asked what may be played of a
 	// song, and queueRechecked when the queue was (playable_recheck.go).
 	privAsked map[int64]time.Time
@@ -157,6 +160,7 @@ type app struct {
 	charts            []netease.Playlist
 	homeErr           string
 	homeLoading       bool
+	homeGen           int       // counts loads of the home page, to drop what an old one gives
 	homeAt            time.Time // when what the home page shows was asked for
 
 	playlists   map[int64]*netease.Playlist
@@ -208,6 +212,7 @@ type app struct {
 	suggestShown   suggestShown          // what the search field's popup showed last, as it goes
 
 	songRecognition recognitionView
+	recognized      recognizedSongs
 
 	nowPlaying  bool
 	npFull      bool       // Now Playing taking the whole screen
@@ -248,8 +253,9 @@ type app struct {
 
 	fmMode        int // the FM mode chosen, in fmModes
 	fmCoversState fmCoverStack
-	radioStarting string // the radio asked for its first songs, or ""
-	radioGen      int    // distinguishes requests for the same radio
+	radioStarting string        // the radio asked for its first songs, or ""
+	playGen       int           // counts what was asked to play once loaded (play_request.go)
+	playlistPlay  *playlistPlay // the playlist to play once it has loaded, if one is
 
 	volume      float64
 	volumeOpen  bool        // the volume popover of the player bar shows
@@ -476,9 +482,9 @@ func Run() error {
 		useInstallData()
 	}
 	mygo.App.SetLanguages(appLanguage)
-	if !isolatedProfile {
-		a.useUpdater()
-	}
+	// An isolated profile too, where only its own copy would update and
+	// only when asked (UpdateChecks is off below).
+	a.useUpdater()
 	mygo.App.WhenReady(func() {
 		a.settings = loadSettings()
 		a.loadSourcePlugin()

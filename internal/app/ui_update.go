@@ -66,7 +66,7 @@ func (a *app) updateDialog(c *ui.Context) {
 				}
 			case u.up != nil && u.err == "":
 				later("later", "稍后")
-				if primaryButton(c.Key("install"), "下载并安装", iconDownload, p, false).Clicked() {
+				if primaryButton(c.Key("install"), installLabel(u.up), iconDownload, p, false).Clicked() {
 					a.installUpdate()
 				}
 			case u.err != "":
@@ -83,6 +83,11 @@ func (a *app) updateDialog(c *ui.Context) {
 			}
 		})
 	})
+}
+
+// installLabel is what the button that installs up says.
+func installLabel(up *mygo.Update) string {
+	return "下载并安装"
 }
 
 // updateNotes shows the release notes of up, the Markdown they come in

@@ -560,6 +560,12 @@ func (k *settingsKit) pick(key, label string, i *int, labels ...string) bool {
 	return k.a.segmentedControl(k.c.Key(key), i, labels, true, nil)
 }
 
+// pickTips is pick with each of labels explained, as the pointer rests on
+// it, by its tip.
+func (k *settingsKit) pickTips(key string, i *int, tips []string, labels ...string) bool {
+	return k.a.segmentedTips(k.c.Key(key), i, labels, tips)
+}
+
 // pickIcons is pick of icons, named by labels, as 外观's sun, moon and
 // screen.
 func (k *settingsKit) pickIcons(key string, i *int, icons []*ui.SVG, labels ...string) bool {

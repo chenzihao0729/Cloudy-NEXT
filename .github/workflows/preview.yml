@@ -1,0 +1,150 @@
+# Once a day, publishes a preview of the next release when main changed the
+# app since the last one: for the listeners who chose 预览版 in 设置 → 关于 →
+# 更新, whose Cloudy updates to it (internal/app/channel.go). Windows only.
+# Also started by hand.
+#
+# It is of the newest commit of main whose tests passed. Its version is of
+# the release it leads to, in NEXT_VERSION: 1.4.5-preview.7 before 1.4.5,
+# which leaves 1.4.3 and 1.4.4 for fixes of 1.4.2. It is a prerelease, which
+# is never the latest that the releases' listeners update from.
+#
+# Installed previews find it by the manifests of the prerelease tagged
+# "preview", whose address stays: they go up last, over the ones before.
+name: Preview
+
+on:
+  schedule:
+    # Midnight in Beijing. GitHub starts it later, by some minutes to an
+    # hour or so, more at the hour itself.
+    - cron: "3 16 * * *"
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: 想让大家重点试什么（可以不填，会写在更新内容最前面）
+        required: false
+
+permissions:
+  contents: write # the prereleases
+  actions: read # whether the tests passed
+
+concurrency:
+  group: preview
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Find the newest commit whose tests passed
+        run: |
+          sha=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow test.yml --branch main --event push \
+            --status success --limit 1 --json headSha -q '.[0].headSha')
+          test -n "$sha"
+          echo "SHA=$sha" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 0
+      # Since the last preview, or the last release when that came later.
+      - name: Say what changed
+        env:
+          ASKED: ${{ inputs.notes }}
+        run: |
+          from=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --match 'preview-[0-9]*' "$SHA")
+          echo "Since $from"
+          scripts/preview-notes.sh "$from" "$SHA" | tee "$RUNNER_TEMP/changes.md"
+          if [ -n "$ASKED" ]; then printf -- '- %s\n' "$ASKED"; fi > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/changes.md" >> "$RUNNER_TEMP/notes.md"
+          if [ ! -s "$RUNNER_TEMP/changes.md" ]; then
+            echo "The app did not change since $from." >> "$GITHUB_STEP_SUMMARY"
+            # Asked for by hand, as to try the updates, it goes out anyway.
+            [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || exit 0
+            [ -s "$RUNNER_TEMP/notes.md" ] || echo '- 和上一个版本相同' > "$RUNNER_TEMP/notes.md"
+          fi
+          echo "GO=1" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@v7
+        if: env.GO
+        with:
+          go-version-file: go.mod
+      # The update shows the version's section of CHANGELOG.md.
+      - name: Set the version
+        if: env.GO
+        run: |
+          released=$(jq -r .version mygo.json)
+          next=$(tr -d '[:space:]' < NEXT_VERSION)
+          # A preview below the release would be offered to nobody.
+          if [ "$released" = "$next" ] || [ "$(printf '%s\n' "$released" "$next" | sort -V | tail -1)" != "$next" ]; then
+            echo "::error::NEXT_VERSION is $next, not above the release, $released: set it to the next one"
+            exit 1
+          fi
+          # One above the last preview of it, from 1.
+          last=$(git tag -l "preview-$next-preview.*" | grep -oE '[0-9]+$' | sort -n | tail -1 || true)
+          version=$next-preview.$(( ${last:-0} + 1 ))
+          jq --arg v "$version" '.version = $v' mygo.json > mygo.json.new
+          mv mygo.json.new mygo.json
+          { printf '# 更新日志\n\n## %s\n\n' "$version"; cat "$RUNNER_TEMP/notes.md"; } > CHANGELOG.md
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Install NSIS, for the installers
+        if: env.GO
+        run: sudo apt-get update && sudo apt-get install -y nsis
+      - name: Build
+        if: env.GO
+        env:
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+          # Small updates from the last three previews, and from the release.
+          MYGO_UPDATER_DELTA_FEEDS: >-
+            https://github.com/${{ github.repository }}/releases/download/preview/update-{target}.json
+            https://github.com/${{ github.repository }}/releases/latest/download/update-{target}.json
+        run: go tool mygo build -platform "windows/amd64,windows/arm64"
+      # mygo build points the manifests at the release tagged v and the
+      # version: a preview's tag isn't one, so that it starts no release.
+      - name: Gather the files
+        if: env.GO
+        run: |
+          mkdir upload feed
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/preview-$VERSION"
+          for arch in amd64 arm64; do
+            installer=$(find build -name "cloudy-setup-$VERSION-$arch.exe" | head -1)
+            archive=$(find build -name "cloudy-$VERSION-windows-$arch.tar.gz" | head -1)
+            manifest=$(find build -name "update-windows-$arch.json" | head -1)
+            test -n "$installer" && test -n "$archive" && test -n "$manifest"
+            cp "$installer" "upload/Cloudy-$VERSION-$arch-windows-setup.exe"
+            cp "$archive" upload/
+            find build -name "cloudy-$VERSION-windows-$arch-from-*.delta" -exec cp {} upload/ \;
+            jq --arg url "$base/$(basename "$archive")" --arg base "$base" \
+              '.url = $url | .deltas = [.deltas[]? | .url = $base + "/" + (.url | split("/") | last)]' \
+              "$manifest" > "feed/$(basename "$manifest")"
+            jq -e --arg v "$VERSION" '.version == $v and .signature != "" and .size > 0' "feed/$(basename "$manifest")"
+          done
+      - name: Publish the prerelease
+        if: env.GO
+        run: |
+          { printf '预览版：最先用上新功能和修复，更新频繁，偶尔会遇到 bug。在「设置 → 关于 → 更新」里把发布渠道换成预览版，再点「检查更新」，就会更新到最新的预览版。\n\n'
+            cat "$RUNNER_TEMP/notes.md"; } > "$RUNNER_TEMP/page.md"
+          gh release create "preview-$VERSION" upload/* --repo "$GITHUB_REPOSITORY" --target "$SHA" \
+            --prerelease --latest=false --title "$VERSION" --notes-file "$RUNNER_TEMP/page.md"
+          # What installed previews download is there before they are told.
+          for manifest in feed/*.json; do
+            curl -sfL --retry 5 --retry-all-errors --retry-delay 3 -o "$RUNNER_TEMP/archive" "$(jq -r .url "$manifest")"
+            test "$(stat -c %s "$RUNNER_TEMP/archive")" = "$(jq -r .size "$manifest")"
+            jq -r '.deltas[] | "\(.size) \(.url)"' "$manifest" | while read -r size url; do
+              curl -sfL --retry 5 --retry-all-errors --retry-delay 3 -o "$RUNNER_TEMP/delta" "$url"
+              test "$(stat -c %s "$RUNNER_TEMP/delta")" = "$size"
+              echo "$size $url"
+            done
+          done
+      - name: Tell installed previews
+        if: env.GO
+        run: |
+          if ! gh release view preview --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create preview --repo "$GITHUB_REPOSITORY" --target "$SHA" --prerelease --latest=false \
+              --title "预览版的更新清单" --notes "已安装的预览版从这里得知新版本，请不要删除。要下载预览版，请看名字里带 preview 的其他版本。"
+          fi
+          gh release upload preview feed/*.json --repo "$GITHUB_REPOSITORY" --clobber

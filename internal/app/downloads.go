@@ -567,16 +567,21 @@ func (a *app) startDownload(tr netease.Track) {
 // pumpDownload starts the next song queued, unless one is downloading.
 func (a *app) pumpDownload() {
 	q := &a.dl.queue
-	tr, ok := q.next()
-	if !ok {
+	if q.running != nil || len(q.waiting) == 0 {
 		return
 	}
 	dir, err := a.ensureDownloadFolder()
 	if err != nil {
+		// A drive not plugged in, as one may be: every song waits among
+		// those that failed, to be tried again.
 		a.toast = "无法创建下载文件夹"
+		for _, tr := range q.waiting {
+			q.fail(tr, "无法创建下载文件夹")
+		}
 		q.waiting = nil
 		return
 	}
+	tr, _ := q.next()
 	level, layout := a.downloadLevel(), a.downloadLayout()
 	q.run(tr, a.post, a.postQuiet(a.downloadProgressShown), func(ctx context.Context, progress func(done, size int64)) func() {
 		item, err := fetchDownload(ctx, tr, level, dir, layout, progress)
@@ -598,6 +603,10 @@ func (a *app) downloadProgressShown() bool {
 func (a *app) finishDownload(item download.Item, err error) {
 	tr := a.dl.queue.finish()
 	switch {
+	case err == nil && !pathWithin(a.downloadFolder(), item.Path):
+		// The folder was changed meanwhile: the song is in the one before,
+		// which the list is not of any more.
+		a.toast = "已下载到之前的文件夹：" + item.Track.Name
 	case err == nil:
 		// It takes the place of the record of its file, and of one of the
 		// same song whose file was deleted by hand (#86 downloads it again):
@@ -683,12 +692,6 @@ func folderRoot(dir string) bool {
 	return filepath.Clean(dir) == string(filepath.Separator)
 }
 
-// downloadFileTrack turns a song put in the downloads folder by hand into
-// one the player queues, with the tags its file carries.
-func (a *app) downloadFileTrack(s local.Song) netease.Track {
-	return downloadFileTrack(s, a.dl.artDir)
-}
-
 // downloadFileTrack is the song a file is, its cover kept in artDir.
 func downloadFileTrack(s local.Song, artDir string) netease.Track {
 	tr := netease.Track{
@@ -727,10 +730,6 @@ func downloadFileID(path string) int64 {
 	h.Write([]byte(strings.ToLower(filepath.Clean(path))))
 	return -int64(h.Sum64()&0x3fffffffffffffff) - 1
 }
-
-// downloadCover keeps a song's embedded cover as a file, so that the cover
-// cache and the system's now playing read it as they do any other.
-func (a *app) downloadCover(s local.Song) string { return downloadCover(s, a.dl.artDir) }
 
 // downloadCover keeps s's embedded cover in dir, or the cache's folder for
 // them when dir is empty, and returns its path.

@@ -125,6 +125,8 @@ func (a *app) view(c *ui.Context) {
 		a.nowPlayingLayer(c, npOpen, npSettled)
 		a.splash(c)
 	})
+	// Under the dialogs its songs' menus open.
+	a.songRecognitionDialog(c)
 	a.loginDialog(c)
 	a.playlistNameDialog(c)
 	a.stylePickerDialog(c)
@@ -332,6 +334,8 @@ func (a *app) shortcuts(c *ui.Context) {
 // closes Now Playing over it, though it is the page open.
 func (a *app) open(r route) {
 	a.nowPlaying = false
+	// A link in the dialog opens the page it covers.
+	a.closeSongRecognition()
 	if r == a.route {
 		return
 	}
@@ -807,28 +811,55 @@ func (a *app) loadHome() {
 	a.filteredPlaylists = [len(playlistFilters)]*playlistBrowseData{}
 	signedIn := a.profile != nil
 	at := time.Now()
+	a.homeGen++
+	gen := a.homeGen
 	go func() {
-		featured, err1 := netease.FeaturedPlaylists(30)
-		charts, err2 := netease.Charts()
-		daily, _ := netease.DailySongs()
-		var rec []netease.Playlist
-		if signedIn {
-			rec, _ = netease.RecommendedPlaylists()
-		}
-		a.post(func() {
-			a.homeLoading = false
-			if err1 != nil && err2 != nil {
-				// Loading the new day's again, what shows stays, to try
-				// once more.
-				if len(a.featured) == 0 && len(a.charts) == 0 {
-					a.homeErr = "无法连接网易云音乐，请检查网络"
-				}
-				return
-			}
-			a.featured, a.charts, a.daily, a.recPlaylists = featured, charts, daily, rec
-			a.homeAt = at
-		})
+		r := fetchHome(signedIn)
+		a.post(func() { a.homeAnswered(gen, at, r) })
 	}()
+}
+
+// homeReply is what the home page shows, as NetEase answered, and err if
+// none of it came.
+type homeReply struct {
+	featured, charts, rec []netease.Playlist
+	daily                 []netease.Track
+	err                   error
+}
+
+// fetchHome asks NetEase for the home page; tests replace it.
+var fetchHome = func(signedIn bool) homeReply {
+	var r homeReply
+	var err1, err2 error
+	r.featured, err1 = netease.FeaturedPlaylists(30)
+	r.charts, err2 = netease.Charts()
+	r.daily, _ = netease.DailySongs()
+	if signedIn {
+		r.rec, _ = netease.RecommendedPlaylists()
+	}
+	if err1 != nil && err2 != nil {
+		r.err = err1
+	}
+	return r
+}
+
+// homeAnswered shows the home page asked for at at, unless it was asked for
+// again since, as another listener signed in or out.
+func (a *app) homeAnswered(gen int, at time.Time, r homeReply) {
+	if gen != a.homeGen {
+		return
+	}
+	a.homeLoading = false
+	if r.err != nil {
+		// Loading the new day's again, what shows stays, to try
+		// once more.
+		if len(a.featured) == 0 && len(a.charts) == 0 {
+			a.homeErr = "无法连接网易云音乐，请检查网络"
+		}
+		return
+	}
+	a.featured, a.charts, a.daily, a.recPlaylists = r.featured, r.charts, r.daily, r.rec
+	a.homeAt = at
 }
 
 // freshenHome loads the home page again once NetEase has picked the day's
@@ -854,16 +885,24 @@ func dailyRenewed(loaded, now time.Time) bool {
 }
 
 func (a *app) loadPlaylist(id int64, thenPlay bool) {
-	if a.isLikedPlaylist(id) && (len(a.likeEdits) != 0 || a.likeBatches != 0) && !thenPlay {
-		return
-	}
-	if pl := a.playlists[id]; pl != nil {
-		if thenPlay {
-			a.pl.PlayQueue(pl.Tracks, a.firstPlayable(pl.Tracks))
-		}
-		if thenPlay || time.Since(a.playlistAt[id]) < personalRefreshGap {
+	if thenPlay {
+		a.playlistPlay = &playlistPlay{id, a.requestPlay()}
+		if a.playlists[id] != nil {
+			a.playWanted(id)
 			return
 		}
+	}
+	a.askPlaylist(id)
+}
+
+// askPlaylist asks for playlist id, unless it is on its way or came a moment
+// ago.
+func (a *app) askPlaylist(id int64) {
+	if a.isLikedPlaylist(id) && (len(a.likeEdits) != 0 || a.likeBatches != 0) && !a.wantsPlaylist(id) {
+		return
+	}
+	if a.playlists[id] != nil && time.Since(a.playlistAt[id]) < personalRefreshGap {
+		return
 	}
 	if a.loadingPl[id] {
 		return
@@ -879,11 +918,13 @@ func (a *app) loadPlaylist(id int64, thenPlay bool) {
 				delete(a.loadingPl, id)
 				// Keep a local edit on screen; an initial load can ask again.
 				if a.playlists[id] == nil {
-					a.loadPlaylist(id, thenPlay)
+					a.askPlaylist(id)
+				} else {
+					a.playWanted(id)
 				}
 				return
 			}
-			a.playlistAnswered(gen, id, pl, err, thenPlay)
+			a.playlistAnswered(gen, id, pl, err)
 		})
 	}()
 }
@@ -905,12 +946,15 @@ func (a *app) firstPlayable(tracks []netease.Track) int {
 }
 
 // playlistAnswered applies a reply only to the login that requested it.
-func (a *app) playlistAnswered(gen int, id int64, pl *netease.Playlist, err error, thenPlay bool) {
+func (a *app) playlistAnswered(gen int, id int64, pl *netease.Playlist, err error) {
 	if gen != a.accountGen {
 		return
 	}
 	delete(a.loadingPl, id)
 	if err != nil {
+		if a.wantsPlaylist(id) {
+			a.playlistPlay = nil
+		}
 		a.plErr[id] = "歌单加载失败"
 		return
 	}
@@ -919,7 +963,5 @@ func (a *app) playlistAnswered(gen int, id int64, pl *netease.Playlist, err erro
 		a.playlistAt = map[int64]time.Time{}
 	}
 	a.playlistAt[id] = time.Now()
-	if thenPlay {
-		a.pl.PlayQueue(pl.Tracks, a.firstPlayable(pl.Tracks))
-	}
+	a.playWanted(id)
 }

@@ -96,9 +96,8 @@ func TestRestoredQueueAsksAgainWhatPlays(t *testing.T) {
 // moving or clearing it leaves nothing else of the folder.
 func TestCoversKeptOnDisk(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "covers")
-	// Keep initial measurement synchronous: background pruning during
-	// setup could leave the pool below its limit before the explicit
-	// prune, so it correctly skipped the test's expected 90% trim.
+	// Not newArtDisk, which measures the pool aside: a trim of its own between
+	// the writes left the one below nothing to do.
 	d := &artDisk{dir: dir, limit: 100 << 10, size: -1}
 	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
 	var buf bytes.Buffer

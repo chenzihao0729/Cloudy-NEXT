@@ -150,6 +150,34 @@ func fetchLyrics(t netease.Track) []lyrics.Line {
 	return lines
 }
 
+// FetchLyrics loads lyrics for exporting, using the caller's network hook.
+func FetchLyrics(t netease.Track, of func(int64) (netease.LyricTexts, error)) ([]lyrics.Line, error) {
+	if lines := ownLyrics(t); len(lines) > 0 {
+		return lines, nil
+	}
+	if t.ID > 0 {
+		got, err := of(t.ID)
+		if err != nil {
+			return nil, err
+		}
+		lines := lyrics.AddRoman(lyrics.Build(got.LRC, got.Translation, got.YRC), got.Roman)
+		if len(lines) > 0 {
+			return lines, nil
+		}
+	}
+	if t.LocalPath != "" {
+		if b, err := os.ReadFile(strings.TrimSuffix(t.LocalPath, filepath.Ext(t.LocalPath)) + ".lrc"); err == nil {
+			if lines := lyrics.FromText(string(b)); len(lines) > 0 {
+				return lines, nil
+			}
+		}
+		if lines := lyrics.FromText(local.LyricsOf(t.LocalPath)); len(lines) > 0 {
+			return lines, nil
+		}
+	}
+	return nil, nil
+}
+
 // OwnLyrics, if set, returns the lyrics the listener chose for t, an .lrc
 // file of their own (1.4.0): they go before any other, and are not swapped
 // for words found elsewhere. None if none was chosen.

@@ -37,10 +37,12 @@ type whatsNewState struct {
 // releaseRepo is where the releases, and their notes, are.
 const releaseRepo = "chenzihao0729/Cloudy-NEXT"
 
+func releaseTag(version string) string { return "v" + strings.TrimPrefix(version, "v") }
+
 // fetchReleaseNotes asks GitHub for the notes of version's release, for an
 // update the app did not install itself; tests swap it.
 var fetchReleaseNotes = func(ctx context.Context, version string) (string, error) {
-	url := "https://api.github.com/repos/" + releaseRepo + "/releases/tags/v" + strings.TrimPrefix(version, "v")
+	url := "https://api.github.com/repos/" + releaseRepo + "/releases/tags/" + releaseTag(version)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", err
@@ -162,7 +164,7 @@ func (a *app) whatsNewDialog(c *ui.Context) {
 				a.nowPlaying, a.npPane = true, paneAnalysis
 			}
 			if !w.loading && w.notes == "" && settingButton(c.Key("github"), ink, "在 GitHub 查看", nil, false, false).Clicked() {
-				mygo.Shell.OpenExternal("https://github.com/" + releaseRepo + "/releases/tag/v" + strings.TrimPrefix(w.version, "v"))
+				mygo.Shell.OpenExternal("https://github.com/" + releaseRepo + "/releases/tag/" + releaseTag(w.version))
 			}
 			if primaryButton(c.Key("ok"), "知道了", nil, p, false).Clicked() {
 				w.open = false
