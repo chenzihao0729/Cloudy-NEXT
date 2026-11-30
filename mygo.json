@@ -13,7 +13,7 @@
     "publicKey": "POUQn0/6GhhucsSS9a986xzpw8aX/sK00kbmP1UMK1Q=",
     "privateKey": "~/.cloudy-next/update-keys/mygo-update.key",
     "github": "chenzihao0729/Cloudy-NEXT",
-    "deltas": 0
+    "deltas": 3
   },
   "macos": {
     "minimumSystemVersion": "13.0"

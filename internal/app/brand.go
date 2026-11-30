@@ -79,7 +79,7 @@ func openLink(url string) {
 }
 
 const (
-	splashTime = 1500 * time.Millisecond
+	splashTime = time.Second
 	splashDisc = 168
 )
 
