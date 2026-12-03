@@ -1397,7 +1397,7 @@ func (a *app) settingsAboutPage(k *settingsKit) {
 			})
 			// Installing in the background goes with the checks,
 			// which find what it installs.
-			k.sub("自动安装更新", "后台发现新版本时直接装好，下次打开软件时生效；手动检查仍会先问你", s.UpdateChecks, func() {
+			k.row("自动安装更新", "后台发现新版本时直接装好，下次打开软件时生效；手动检查仍会先问你", func() {
 				k.toggle("update-downloads", "自动安装更新", &s.UpdateInstall, false, nil)
 			})
 			k.row("下载源", "自动：先连 GitHub，连不上再换镜像源；也可以固定用其中一个。无论从哪里下载，都会校验签名", func() {

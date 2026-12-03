@@ -155,14 +155,15 @@ func FetchLyrics(t netease.Track, of func(int64) (netease.LyricTexts, error)) ([
 	if lines := ownLyrics(t); len(lines) > 0 {
 		return lines, nil
 	}
+	var fetchErr error
 	if t.ID > 0 {
 		got, err := of(t.ID)
-		if err != nil {
-			return nil, err
-		}
-		lines := lyrics.AddRoman(lyrics.Build(got.LRC, got.Translation, got.YRC), got.Roman)
-		if len(lines) > 0 {
-			return lines, nil
+		fetchErr = err
+		if err == nil {
+			lines := lyrics.AddRoman(lyrics.Build(got.LRC, got.Translation, got.YRC), got.Roman)
+			if len(lines) > 0 {
+				return lines, nil
+			}
 		}
 	}
 	if t.LocalPath != "" {
@@ -175,7 +176,7 @@ func FetchLyrics(t netease.Track, of func(int64) (netease.LyricTexts, error)) ([
 			return lines, nil
 		}
 	}
-	return nil, nil
+	return nil, fetchErr
 }
 
 // OwnLyrics, if set, returns the lyrics the listener chose for t, an .lrc

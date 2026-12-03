@@ -463,6 +463,10 @@ func TestCalendarBookmarks(t *testing.T) {
 	if !tt.HasText("听了 3 首 · 最常听 歌手") || !tt.HasText("Japanese Denim") {
 		t.Fatal("want the week's page")
 	}
+	// Playback in song lists takes a double click; a single click only selects the row.
+	if err := tt.Click("播放 Location"); err != nil {
+		t.Fatal(err)
+	}
 	if err := tt.Click("播放 Location"); err != nil {
 		t.Fatal(err)
 	}

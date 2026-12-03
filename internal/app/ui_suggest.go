@@ -303,9 +303,9 @@ func (a *app) searchPlatformPicker(c *ui.Context) bool {
 			body.Padding(pad).Gap(rowGap).TextColor(p.text).Role(ui.RoleMenu).Label("搜索平台")
 			body.Children(func() {
 				for _, option := range searchPlatformOptions {
-					row := item(option).Height(rowH).PaddingX(8).Gap(9).Radius(12).AlignItems(ui.Center).Label(option.label)
+					row := item(option).Height(rowH).PaddingX(8).Gap(9).Radius(8).AlignItems(ui.Center).Label(option.label)
 					row.Children(func() {
-						badge := ui.Box(c).Size(20, 20).Radius(6).Center().Background(p.accent.Alpha(0.12))
+						badge := ui.Box(c).Size(20, 20).Radius(8).Center().Background(p.accent.Alpha(0.12))
 						badge.Children(func() {
 							searchPlatformMark(c, option.id, 13).TextColor(p.accent)
 						})
