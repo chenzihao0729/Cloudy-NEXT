@@ -7,6 +7,8 @@
 - 上游仓库：[`nya-owo/cloudy`](https://github.com/nya-owo/cloudy)；Cloudy-NEXT 仓库：[`chenzihao0729/Cloudy-NEXT`](https://github.com/chenzihao0729/Cloudy-NEXT)。同步时从本地 Cloudy-NEXT 当前版本出发，对照上游目标版本的发布说明和提交，逐项判断，不直接用上游整仓覆盖本地。
 - 默认跟进上游功能和修复，同时保留 Cloudy-NEXT 的品牌、图标、仓库地址、更新服务、平台搜索与音源插件、播放行为、Windows 定制、README 和其他用户定制。
 - 用户明确要求忽略的功能不合入。与 Cloudy-NEXT 定制冲突的上游实现应适配，而不是覆盖定制；确需改变用户已指定行为时，先说明冲突并取得决定。
+- **个人仓库推送策略：** `chenzihao0729/Cloudy-NEXT` 虽然保留 GitHub fork 关系，`main` 的内容仍以本地 Cloudy-NEXT 定制为准。用户要求推送时，将本地定制提交推到个人仓库 `main`；不要点击或执行“Sync fork”，不要把 `nya-owo/cloudy` 的 `main` 合并、重置或同步进个人 `main`。跟进上游只能按本文件的逐项适配流程进行。
+- 每次推送前核对 `origin` 指向 `chenzihao0729/Cloudy-NEXT`，检查本地提交与远端 `main`。如果远端意外变成上游内容，先保留远端提交到明确命名的备份分支，再用经核对的本地 Cloudy-NEXT 提交恢复 `main`；不要把远端上游提交合并回本地定制。推送后再次核对远端提交和 README，确认仓库首页展示 Cloudy-NEXT 内容。
 - 版本可以直接跳到目标版本。中间版本用于检查上游改动和生成升级基线，不要求伪造中间版本的应用提交、标签或发布。
 - 合入后检查版本标记、定制保留情况、冲突解决和构建。测试范围遵从用户当次要求；明确说“不做全量测试”时只做有针对性的编译或检查，并在交付说明中列清楚。
 - 没有明确要求时不自动打包、不推送、不发布。需要发布更新时，先确认目标仓库与更新清单使用的是 Cloudy-NEXT 仓库。
