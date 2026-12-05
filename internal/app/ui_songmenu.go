@@ -20,28 +20,45 @@ var copyText = func(text string) error { return mygo.Clipboard.Write(transfer.Te
 // or album's, and, signed in, adding it to a playlist or taking it out of
 // pid, the playlist it is listed in, if set.
 func (a *app) songActions(tr *netease.Track, pid int64) [][]menuAction {
+	return a.songActionsNext(tr, pid, true)
+}
+
+// songActionsNext omits the queue action when the caller already shows it.
+func (a *app) songActionsNext(tr *netease.Track, pid int64, withNext bool) [][]menuAction {
 	// A file put in the folder by hand is no NetEase song: only its file
 	// can be acted on. A downloaded song is still one, with its file too.
 	if tr.Source != nil {
 		song := *tr
-		return [][]menuAction{{{label: "下一首播放", icon: iconNext, do: func() { a.playNext([]netease.Track{song}) }}}, {
+		groups := [][]menuAction{{
 			{label: "复制歌名", icon: iconCopy, do: func() { copyText(song.Name) }},
 			{label: "复制歌名和歌手", icon: iconCopy, do: func() { copyText(song.Name + " - " + song.ArtistNames()) }},
 		}}
+		if next := a.nextActions(song); withNext && len(next) > 0 {
+			groups = append([][]menuAction{next}, groups...)
+		}
+		return groups
 	}
 	if tr.LocalPath != "" && tr.ID <= 0 {
-		return a.withCoverAction(a.downloadedSongActions(tr), tr)
+		groups := a.downloadedSongActions(tr)
+		if next := a.nextActions(*tr); withNext && len(next) > 0 {
+			groups = append([][]menuAction{next}, groups...)
+		}
+		return a.withCoverAction(groups, tr)
 	}
 	// The list can move under the menu; the song it names cannot.
 	song := *tr
-	next := menuAction{label: "下一首播放", icon: iconNext, do: func() { a.playNext([]netease.Track{song}) }}
+	next := a.nextActions(song)
 	if tr.ProgramID != 0 {
-		return a.withCoverAction(append([][]menuAction{{next}}, a.programActions(tr)...), tr)
+		var groups [][]menuAction
+		if withNext && len(next) > 0 {
+			groups = append(groups, a.withComments(next, song))
+		}
+		return a.withCoverAction(append(groups, a.programActions(tr)...), tr)
 	}
 	a.loadDownloads(false)
 	save := menuAction{label: "下载到本机", icon: iconDownload, do: func() { a.startDownload(song) }}
 	if tr.LocalPath != "" && a.inDownloads(tr.LocalPath) || tr.LocalPath == "" && a.downloaded(tr.ID) {
-		save = menuAction{label: "从本地删除", icon: iconTrash, do: func() { a.confirmDeleteDownload(song) }}
+		save = menuAction{label: "从本地删除", icon: iconTrash, danger: true, do: func() { a.confirmDeleteDownload(song) }}
 	} else if tr.LocalPath != "" {
 		// A file of the listener's own music, which NetEase knows.
 		save = menuAction{label: "下载到本机", icon: iconDownload, do: func() {
@@ -50,13 +67,17 @@ func (a *app) songActions(tr *netease.Track, pid int64) [][]menuAction {
 		}}
 	}
 	groups := [][]menuAction{
-		{next},
 		{
 			{label: "复制歌名", icon: iconCopy, do: func() { copyText(tr.Name) }},
 			{label: "复制歌名和歌手", icon: iconCopy, do: func() { copyText(tr.Name + " - " + tr.ArtistNames()) }},
 			{label: "复制链接", icon: iconLink, do: func() { copyText(tr.URL()) }},
 		},
 	}
+	if withNext && len(next) > 0 {
+		groups = append([][]menuAction{next}, groups...)
+	}
+	// 查看评论 beside the first (#245).
+	groups[0] = a.withComments(groups[0], song)
 	if tr.LocalPath != "" {
 		groups = append(groups, []menuAction{
 			{label: "在文件夹中显示", icon: iconFolder, do: func() { mygo.Shell.ShowItemInFolder(song.LocalPath) }},
@@ -93,12 +114,29 @@ func (a *app) songActions(tr *netease.Track, pid int64) [][]menuAction {
 	// On the drive's page, a song of the drive can leave it (#75).
 	if a.route.page == pageCloud {
 		if id, _ := a.cloud.drive.File(song); id != 0 {
-			groups = append(groups, []menuAction{{label: "从云盘删除", icon: iconTrash, do: func() {
+			groups = append(groups, []menuAction{{label: "从云盘删除", icon: iconTrash, danger: true, do: func() {
 				a.confirmCloudDelete([]netease.Track{song})
 			}}})
 		}
 	}
 	return groups
+}
+
+// nextActions offers the next song, or repeating the current one once.
+func (a *app) nextActions(song netease.Track) []menuAction {
+	cur := a.pl.Current()
+	if cur == nil || cur.ID != song.ID || cur.LocalPath != song.LocalPath || cur.ProgramID != song.ProgramID {
+		return []menuAction{{label: "下一首播放", icon: iconNext, do: func() { a.playNext([]netease.Track{song}) }}}
+	}
+	on := a.pl.Again()
+	return []menuAction{{label: "再听一遍", icon: iconRepeat1, checked: on, do: func() {
+		a.pl.SetAgain(!on)
+		a.toast = "这首播完再听一遍"
+		if on {
+			a.toast = "播完不再重听"
+		}
+		a.redraw()
+	}}}
 }
 
 // withCoverAction adds saving the cover, in a group of its own, to the
@@ -164,7 +202,7 @@ func (a *app) songMenuLabeled(c *ui.Context, tr *netease.Track, onDark bool, siz
 	if b.Clicked() {
 		// The details of what plays, which the sound effects shape too.
 		fx := menuAction{label: "音效", icon: iconWave, note: a.effectsNote(), do: a.openEffects}
-		groups := append([][]menuAction{{fx, a.qualityAction()}}, extra...)
+		groups := append([][]menuAction{{fx, a.qualityAction(tr)}}, extra...)
 		a.menuBelow(b, onDark, append(groups, a.songActions(tr, 0)...), a.songHead(tr))
 	}
 	return b
@@ -201,9 +239,12 @@ func (a *app) songContext(el ui.Element, tr *netease.Track, pid int64) {
 	a.contextMenu(el, false, func() [][]menuAction { return a.songActions(tr, pid) }, a.songHead(tr))
 }
 
-// qualityAction is 音质 in the menu of what plays: its levels, the one
-// chosen checked, each taking at once (#60).
-func (a *app) qualityAction() menuAction {
+// qualityAction is 音质 in the menu of tr, what plays: its levels, the one
+// chosen checked, each taking at once (#60). A song of the listener's cloud
+// drive streams as uploaded whatever their membership, so nothing of it is
+// locked or tagged (#253).
+func (a *app) qualityAction(tr *netease.Track) menuAction {
+	cloud := tr != nil && tr.Privilege != nil && tr.Privilege.Cs
 	var levels []menuAction
 	note := ""
 	for _, q := range qualityLevels {
@@ -211,7 +252,11 @@ func (a *app) qualityAction() menuAction {
 		if on {
 			note = qualityShort(q.label)
 		}
-		levels = append(levels, menuAction{label: q.label, checked: on, tag: levelNeeds(q.level), locked: a.levelLocked(q.level), do: func() { a.setQuality(q.level) }})
+		tag, locked := levelNeeds(q.level), a.levelLocked(q.level)
+		if cloud {
+			tag, locked = "", ""
+		}
+		levels = append(levels, menuAction{label: q.label, checked: on, tag: tag, locked: locked, do: func() { a.setQuality(q.level) }})
 	}
 	return menuAction{label: "音质", icon: iconHeadset, note: note, sub: [][]menuAction{levels}}
 }

@@ -101,7 +101,7 @@ func (a *app) changed() {
 func (a *app) settingsPanel(c *ui.Context) {
 	w, h := c.Size()
 	ink := a.inkOn(false)
-	a.dialog(c, "settings", 0.3, &a.settingsView.open, func(panel ui.Element) {
+	a.settingsView.drawn = a.dialogProgress(c, "settings", 0.3, &a.settingsView.open, func(panel ui.Element, _ float32, _ bool) {
 		// It grows from the corner of who listens, whose row opens it.
 		panel.Width(min(940, w-48)).Height(max(h-72, 320)).TextColor(ink.text).Label("设置")
 		a.dialogPane(panel, 26, false)
@@ -278,7 +278,8 @@ type settingRow struct {
 // rowOpens is a row that opens what is under it, all of it a button, as
 // a disclosure's row in System Settings: its chevron turns as it opens.
 type rowOpens struct {
-	key, name string // name is what it is called, as 管理台历内容
+	key, name string  // name is what it is called, as 管理台历内容
+	at        ui.Rect // where it opens from
 	open      bool
 	toggle    func()
 	hovered   bool     // whether the pointer is over it
@@ -935,6 +936,7 @@ func (a *app) settingsPlaybackPage(k *settingsKit) {
 			}
 		})
 		a.outputRow(c, k.row)
+		a.exclusiveRow(k)
 	})
 	k.group("播放方式", func() {
 		k.row("单击歌曲时", "替换列表：播放这首歌所在的整个列表；插播：这首歌插到正在播放的歌后面马上播放，原来的列表不变。搜索结果里的歌总是插播，页头的「播放全部」总是替换列表", func() {

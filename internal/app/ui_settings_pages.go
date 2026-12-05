@@ -618,6 +618,9 @@ func (a *app) settingsAppearancePage(k *settingsKit) {
 	c, s := k.c, &a.settings
 	a.settingsThemeGroup(k)
 	a.materialGroup(k)
+	k.group("背景图片", func() {
+		a.pageImageRows(k)
+	})
 	k.group("动效", func() {
 		k.row("界面动画", "精简时只保留淡入淡出", func() {
 			modes := []string{"", "lite", "off"}

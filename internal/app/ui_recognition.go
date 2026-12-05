@@ -219,7 +219,7 @@ func recognizedTracks(ctx context.Context, results []recognition.Result) []netea
 // artists to theirs. when is when it was, for a record.
 func (a *app) recognizedRow(c *ui.Context, order int, result recognition.Result, when string, ink paneInk) {
 	track := result.Track
-	playable := track.Playable()
+	playable := a.canPlayTrack(track)
 	row := ui.Row(c.Key(track.ID)).AlignItems(ui.Center).Gap(10)
 	anim := motionLand
 	anim.Delay = time.Duration(min(order, 6)) * 40 * time.Millisecond
@@ -253,7 +253,7 @@ func (a *app) recognizedRow(c *ui.Context, order int, result recognition.Result,
 				if track.Explicit() {
 					explicitBadge(c, ink.muted, a.pal.bg, 13)
 				}
-				if !playable {
+				if track.RequiresVIP() {
 					ui.Text(c, "VIP").FontSize(9).FontWeight(800).TextColor(a.pal.accent).Padding(0, 4).Radius(3).Border(1, a.pal.accent.Alpha(0.6))
 				}
 				a.artistLinks(c, &track, ink.muted, ink.text).FontSize(12).SingleLine().Shrink(1).MinWidth(0)
@@ -296,7 +296,7 @@ func (a *app) playRecognized(result recognition.Result) {
 		}
 	}
 	tracks := []netease.Track{result.Track}
-	if tracks[0].Playable() {
+	if a.canPlayTrack(tracks[0]) {
 		play(tracks[0])
 		return
 	}

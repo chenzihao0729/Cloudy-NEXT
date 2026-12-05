@@ -2,6 +2,7 @@ package app
 
 import (
 	_ "embed"
+	"sync"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -10,8 +11,34 @@ import (
 // controls filled, the rest in a 1.75-point stroke.
 
 func strokeIcon(paths string) *ui.SVG {
-	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">` + paths + `</svg>`))
+	s := strokeSVG(paths, "1.75")
+	strokeSources.Store(s, paths)
+	return s
 }
+
+func strokeSVG(paths, width string) *ui.SVG {
+	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="` + width + `" stroke-linecap="round" stroke-linejoin="round">` + paths + `</svg>`))
+}
+
+var strokeSources, crispIcons sync.Map
+
+func crisp(icon *ui.SVG) *ui.SVG {
+	if c, ok := crispIcons.Load(icon); ok {
+		return c.(*ui.SVG)
+	}
+	paths, ok := strokeSources.Load(icon)
+	if !ok {
+		return icon
+	}
+	c, _ := crispIcons.LoadOrStore(icon, strokeSVG(paths.(string), "2"))
+	return c.(*ui.SVG)
+}
+
+var (
+	iconReorder = strokeIcon(`<path d="M5.5 4v16"/><path d="m2.5 7 3-3 3 3"/><path d="m2.5 17 3 3 3-3"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>`)
+	iconRename  = strokeIcon(`<path d="M12 20h9"/><path d="M16.4 3.6a2.1 2.1 0 0 1 3 3L7.2 18.8 3 20l1.2-4.2z"/>`)
+	iconShare   = strokeIcon(`<path d="m14 5 7 6.5-7 6.5v-4c-5 0-8.5 1.4-11 5 .6-6 4.2-9.3 11-10z"/>`)
+)
 
 // roundFillIcon fills paths and strokes their edge as strokeIcon does, so
 // that the shape filled is as big as its outline, its corners as round.
