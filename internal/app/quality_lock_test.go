@@ -36,7 +36,7 @@ func TestQualityLockedByMembership(t *testing.T) {
 	if a.levelLocked("lossless") == "" {
 		t.Error("音乐包 opened lossless")
 	}
-	for _, act := range a.qualityAction().sub[0] {
+	for _, act := range a.qualityAction(&netease.Track{ID: 1}).sub[0] {
 		if act.label == "超清母带" && act.locked == "" {
 			t.Error("the menu left 超清母带 open to 音乐包")
 		}

@@ -38,9 +38,11 @@ func (a *app) view(c *ui.Context) {
 	}
 	p := a.pal
 	t.Accent, t.AccentText = p.accent, p.onAccent
-	if accent, ok := a.coverAccent(); ok && a.settingsView.open {
+	if accent, ok := a.coverAccent(); ok && (a.settingsView.open || a.settingsView.drawn) {
 		// The settings' switches take the color of what plays, a little
-		// quieter, not to outshine the rest of the pane.
+		// quieter, not to outshine the rest of the pane: as the pane goes
+		// too, whose switches showed the listener's own color for its
+		// exit (#97).
 		t.Accent = accent.Mix(ui.RGB(128, 128, 128), 0.22)
 	}
 	t.Selection = p.accent.Alpha(0.3)
@@ -112,11 +114,13 @@ func (a *app) view(c *ui.Context) {
 			} else if !mainGlass {
 				main.Background(p.bg)
 			}
+			a.pageDrawerStep(main)
 			main.Children(func() {
 				a.content(c, foreground)
 				// The bars float over the page, which scrolls under them:
 				// positioned, they paint over it.
 				a.pageTop(c, foreground)
+				a.pageDrawer(c, foreground)
 				a.playerBar(c, foreground)
 				a.batchBar(c, foreground)
 			})
@@ -125,6 +129,7 @@ func (a *app) view(c *ui.Context) {
 		a.nowPlayingLayer(c, npOpen, npSettled)
 		a.splash(c)
 	})
+	a.dialogsUp = 0 // counted as they are built, for the keys after (seekKeys)
 	// Under the dialogs its songs' menus open.
 	a.songRecognitionDialog(c)
 	a.loginDialog(c)
@@ -156,7 +161,7 @@ func (a *app) view(c *ui.Context) {
 	// A retained Handle may stay focused after its input is omitted. Check
 	// this build, after the page and foreground panels have bound their inputs.
 	editing := false
-	for _, field := range []ui.Handle{a.searchBox, a.filterBox, a.dl.box, a.mineView.box, a.settingsView.searchBox, a.dm.searchBox, a.dm.composer} {
+	for _, field := range []ui.Handle{a.searchBox, a.filterBox, a.dl.box, a.mineView.box, a.settingsView.searchBox, a.dm.searchBox, a.dm.composer, a.comments.draft.box, a.more.social.cs.draft.box, a.wallState.find.box} {
 		if c.Focused(field) && c.Resolve(field).Valid() {
 			editing = true
 		}
@@ -170,6 +175,7 @@ func (a *app) view(c *ui.Context) {
 		// And where nothing has the focus, as once Now Playing covers the
 		// button that had it.
 		c.OnShortcut(0, ui.KeySpace, a.pl.TogglePlay)
+		a.seekKeys(c)
 	}
 	if a.toast != "" {
 		if a.toastAs != "" {
@@ -181,6 +187,7 @@ func (a *app) view(c *ui.Context) {
 		}
 		a.toast, a.toastAs = "", ""
 	}
+	a.settleQueueTakeOut()
 	a.syncWindows()
 }
 
@@ -305,16 +312,25 @@ func (a *app) shortcuts(c *ui.Context) {
 	// As the global key, for when those are off.
 	c.OnShortcut(ui.Cmd|ui.Alt, ui.KeyV, a.likeCurrent)
 	c.OnShortcut(ui.Cmd, ui.KeyF, func() {
+		if a.nowPlaying && a.npPane == paneWall && a.pl.Current() != nil {
+			a.openWallFind()
+			return
+		}
 		a.nowPlaying = false
 		a.searchBox.Focus(c)
 	})
 	if !a.nowPlaying {
 		a.setNpFull(false)
 	}
+	if !a.nowPlaying && a.batch.order && !a.menu.open && !a.songDrag.moving() {
+		c.OnShortcut(0, ui.KeyEscape, a.cancelBatch)
+	}
 	if a.nowPlaying {
 		c.OnShortcut(0, ui.KeyF11, func() { a.setNpFull(!a.npFull) })
 		c.OnShortcut(0, ui.KeyEscape, func() {
-			if a.npFull {
+			if a.wallState.find.open {
+				a.closeWallFind()
+			} else if a.npFull {
 				a.setNpFull(false)
 			} else {
 				a.nowPlaying = false
@@ -361,6 +377,10 @@ func (a *app) show(r route) {
 			a.batch = batchSelection{}
 		}
 	}
+	// Another page does not show the comments, nor this one gone back to.
+	if r != a.route {
+		a.more.social.out = false
+	}
 	a.pageDir = pageLevel(r) - pageLevel(a.route)
 	// The page left keeps its songs no longer: shownTracks shares the list
 	// the page cache holds, which may go before the next page lists one.
@@ -396,6 +416,7 @@ func (a *app) load(r route) {
 		a.loadQQAlbum(r)
 	case pageAlbum:
 		a.loadAlbum(r.id)
+		a.loadAlbumCounts(r.id)
 	case pageUser:
 		if a.profile != nil && r.id == a.profile.UserID {
 			a.refreshLibrary(time.Now())
@@ -712,9 +733,14 @@ func (a *app) content(c *ui.Context, foreground float32) {
 	// A new page starts at its top. Not as it is opened: a control in a
 	// list, as a page's tabs in its header, opens it as the list builds.
 	if a.scrolled != a.route {
-		a.trackList, a.pageScroll, a.scrolled = ui.ListState{}, ui.ScrollState{}, a.route
+		a.trackList, a.pageScroll, a.listScroll, a.scrolled = ui.ListState{}, ui.ScrollState{}, ui.ScrollState{}, a.route
 		a.listLocate = -1
-		a.pageScroll.Y, a.restoreY = a.restoreY, 0
+		if a.route.page == pagePlaylist || a.route.page == pageSearch || a.route.page == pageAlbum || a.route.page == pageDownloads || a.route.page == pageLocal {
+			a.listScroll.Y = a.restoreY
+		} else {
+			a.pageScroll.Y = a.restoreY
+		}
+		a.restoreY = 0
 	}
 	a.headAt = ui.Rect{}
 	a.mk.cards = 0
@@ -723,7 +749,8 @@ func (a *app) content(c *ui.Context, foreground float32) {
 	// Far away, unless its start is built, as it isn't scrolled out of view.
 	a.headGone = 1 << 20
 	// Keyed by its route, the page before leaves as this one comes.
-	page := ui.Box(c.Key(a.route)).Absolute().Top(0).Left(0).Right(0).Bottom(0).Opacity(foreground)
+	w, _ := c.Size()
+	page := ui.Box(c.Key(a.route)).Absolute().Top(0).Left(0).Right(a.pageRoomNow(w - a.sideWidth(w))).Bottom(0).Opacity(foreground)
 	a.pageMotion(page)
 	if foreground == 0 {
 		// Global glass has already faded this page out. Keep its keyed
@@ -909,10 +936,16 @@ func (a *app) askPlaylist(id int64) {
 	a.loadingPl[id] = true
 	delete(a.plErr, id)
 	gen := a.accountGen
-	revision := a.likeRevision
+	revision, order := a.likeRevision, a.orderRevision
 	go func() {
 		pl, err := fetchPlaylist(id)
 		a.post(func() {
+			if gen == a.accountGen && a.playlists[id] != nil && (order != a.orderRevision || a.orderEdits[id] != nil) {
+				// Songs moved meanwhile: what came may be from before.
+				delete(a.loadingPl, id)
+				a.playWanted(id)
+				return
+			}
 			if gen == a.accountGen && revision != a.likeRevision && a.isLikedPlaylist(id) {
 				delete(a.loadingPl, id)
 				// Keep a local edit on screen; an initial load can ask again.

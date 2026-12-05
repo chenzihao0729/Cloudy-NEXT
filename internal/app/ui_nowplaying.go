@@ -508,7 +508,7 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 			})
 			// The rest of the column's room, for the lyrics to stay put.
 			ui.Box(c.Key("np-side-room")).Width(side-inner).Margin(0, -npGapX(w), 0, 0)
-			tools := false
+			tools := lyricToolsNone
 
 			pane := ui.Column(c.Key("pane")).Grow(1).Basis(0).MinWidth(0)
 			pane.Children(func() {
@@ -532,7 +532,7 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 				case paneLyrics:
 					tools = a.lyricsPane(c, tr, h)
 				case paneComments:
-					a.commentsPane(c, tr)
+					a.commentsPane(c, a.commentsFor(tr))
 				case paneWiki:
 					a.wikiPane(c, tr)
 				case paneProgram:
@@ -545,7 +545,7 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 			})
 			// The lyrics' tools go under the volume, in the room the column
 			// leaves at its foot: out of its flow, which moves nothing in it.
-			if tools && calm < 0.5 {
+			if tools != lyricToolsNone && calm < 0.5 {
 				r, s, v := row.LayoutBounds(), col.LayoutBounds(), volume.LayoutBounds()
 				if v.H == 0 {
 					c.AnimationFrame() // not laid out yet: the next frame places them
@@ -555,7 +555,7 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 				if cv := a.npSpot.cover; cv.W > 0 {
 					at.X, at.W = cv.X-r.X, cv.W
 				}
-				a.lyricTools(c, tr.ID, at)
+				a.lyricTools(c, tr.ID, at, tools)
 			}
 		})
 	}
@@ -855,7 +855,7 @@ func (a *app) paneTab(c *ui.Context, i int, label string) ui.Element {
 
 // lyricsPane shows the lyrics of tr, and reports whether it has any, for
 // their tools to show with them.
-func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) bool {
+func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) lyricToolSet {
 	pl := a.pl
 	lines, loaded := a.shownLyrics()
 	if len(lines) == 0 {
@@ -873,11 +873,11 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) bool {
 			ui.Text(c, "纯音乐，请欣赏").FontSize(24).FontWeight(700).TextColor(white.Alpha(0.4))
 		})
 		a.quietCard(c, dim, h*0.18)
-		return false
+		return lyricToolsNone
 	}
 	if lyrics.IsPlain(lines) {
 		a.plainLyrics(c, "plain-lyrics", lines, 24*a.lyricScale(), false)
-		return true
+		return lyricToolsPlain
 	}
 	shift := a.lyricShift(tr.ID)
 	pos := pl.Position() + shift
@@ -905,7 +905,7 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) bool {
 		scroll.Effect(scrollEdgeFade{depth: 72, top: easeRange(a.lyricScroll.Y, 0, 16), bottom: 1})
 	}
 	st := linesStyle{size: 30 * a.lyricScale() * npLyricGrow(a.more.npPaneW), weight: 800, lineHeight: 1.25, shift: shift,
-		edges: !a.settings.LyricPerspective}
+		edges: !a.settings.LyricPerspective, scrolled: a.lyricScroll.Y - beforeY}
 	if a.settings.LyricPerspective {
 		st.tilt = 2 * clamp01(float32(a.settings.LyricTilt))
 		if a.motion != motionOff {
@@ -932,7 +932,13 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) bool {
 	defer a.quietCard(c, dim, h*0.18)
 	st.quiet = quiet
 	a.timedLines(c, scroll, lines, pos, cur, lag, st, nil)
-	return true
+	return lyricToolsAll
+}
+
+// lineEdge fades lyrics at the pane edges, accounting for the glide's lag.
+func lineEdge(b, view ui.Rect, scrolled, lag float32) float32 {
+	mid := b.Y + b.H/2 - scrolled - lag - view.Y
+	return min(easeRange(mid, 0, npLyricEdge), easeRange(view.H-mid, 0, npLyricEdge))
 }
 
 // linesStyle is how timedLines sets its lines: the size, weight and
@@ -952,6 +958,7 @@ type linesStyle struct {
 	bounce     float32 // the strength of the automatic scroll's overshoot
 	quiet      bool
 	shift      time.Duration // how early they run, as a line clicked seeks
+	scrolled   float32
 }
 
 // timedLines fills scroll with lines that follow the track playing at
@@ -989,8 +996,7 @@ func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, 
 				}
 				if b := line.LayoutBounds(); st.edges && view.H > 0 && b.H > 0 {
 					// Where it is in the pane, as it shows, held back by lag.
-					mid := b.Y + b.H/2 - lag - view.Y
-					edge := min(easeRange(mid, 0, npLyricEdge), easeRange(view.H-mid, 0, npLyricEdge))
+					edge := lineEdge(b, view, st.scrolled, lag)
 					if edge < 1 {
 						line.Opacity(edge)
 					}

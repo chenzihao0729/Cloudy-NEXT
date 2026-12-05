@@ -228,7 +228,7 @@ func (a *app) lyricScale() float32 {
 // it, as the tabs are: two capsules in a hairline, their words as faint as
 // the tabs' until the pointer is on them, and a value set brighter than one
 // left as it was.
-func (a *app) lyricTools(c *ui.Context, id int64, at ui.Rect) {
+func (a *app) lyricTools(c *ui.Context, id int64, at ui.Rect, set lyricToolSet) {
 	s := &a.settings
 	shift := s.LyricShift
 	if shift == 0 {
@@ -295,32 +295,36 @@ func (a *app) lyricTools(c *ui.Context, id int64, at ui.Rect) {
 			}
 		}
 		// The size, between a small A and a large one.
-		group("size", func() {
-			chip("smaller", "歌词字号减小", 30, false, func() { size(-0.1) }, word("A", 11))
-			value := chip("scale", "恢复歌词字号", 48, scale != 100, func() { s.LyricScale = 1 }, number(fmt.Sprintf("%d%%", scale)))
-			a.lyricWheelOn(value, "滚动滚轮微调字号，点击恢复 100%", func(n int) { size(float64(n) / 100) })
-			chip("larger", "歌词字号增大", 30, false, func() { size(0.1) }, word("A", 16))
-		})
-		group("time", func() {
-			chip("later", "歌词延后 0.1 秒", 44, false, func() { move(-100) }, word("延后", 13))
-			precision := 1
-			if shift%100 != 0 {
-				precision = 2
-			}
-			value := chip("reset", "恢复歌词时间", 52, shift != 0, func() { move(-shift) }, number(fmt.Sprintf("%+.*fs", precision, float64(shift)/1000)))
-			a.lyricWheelOn(value, "滚动滚轮微调歌词时间，点击复位", func(n int) { move(n * 10) })
-			chip("earlier", "歌词提前 0.1 秒", 44, false, func() { move(100) }, word("提前", 13))
-		})
-		// What shows under each line: the one or the other (1.4.0).
-		group("under", func() {
-			at := a.lyricUnder()
-			for i, l := range lyricUnderLabels {
-				b := chip("under-"+l, "原文下方显示"+l, 44, i == at, func() { a.setLyricUnder(i) }, word(l, 13))
-				if i == at {
-					b.Background(white.Alpha(0.14))
+		if set >= lyricToolsPlain {
+			group("size", func() {
+				chip("smaller", "歌词字号减小", 30, false, func() { size(-0.1) }, word("A", 11))
+				value := chip("scale", "恢复歌词字号", 48, scale != 100, func() { s.LyricScale = 1 }, number(fmt.Sprintf("%d%%", scale)))
+				a.lyricWheelOn(value, "滚动滚轮微调字号，点击恢复 100%", func(n int) { size(float64(n) / 100) })
+				chip("larger", "歌词字号增大", 30, false, func() { size(0.1) }, word("A", 16))
+			})
+		}
+		if set >= lyricToolsAll {
+			group("time", func() {
+				chip("later", "歌词延后 0.1 秒", 44, false, func() { move(-100) }, word("延后", 13))
+				precision := 1
+				if shift%100 != 0 {
+					precision = 2
 				}
-			}
-		})
+				value := chip("reset", "恢复歌词时间", 52, shift != 0, func() { move(-shift) }, number(fmt.Sprintf("%+.*fs", precision, float64(shift)/1000)))
+				a.lyricWheelOn(value, "滚动滚轮微调歌词时间，点击复位", func(n int) { move(n * 10) })
+				chip("earlier", "歌词提前 0.1 秒", 44, false, func() { move(100) }, word("提前", 13))
+			})
+			// What shows under each line: the one or the other (1.4.0).
+			group("under", func() {
+				at := a.lyricUnder()
+				for i, l := range lyricUnderLabels {
+					b := chip("under-"+l, "原文下方显示"+l, 44, i == at, func() { a.setLyricUnder(i) }, word(l, 13))
+					if i == at {
+						b.Background(white.Alpha(0.14))
+					}
+				}
+			})
+		}
 		// The rest of the lyrics' settings, in the settings.
 		group("more", func() {
 			chip("more", "更多歌词设置", 30, false, func() { a.openSettingsAt(settingsLyrics) }, func(fg ui.Color) ui.Element {
@@ -332,6 +336,14 @@ func (a *app) lyricTools(c *ui.Context, id int64, at ui.Rect) {
 
 // lyricWheelRest is how long the wheel rests before what it set is kept.
 const lyricWheelRest = 600 * time.Millisecond
+
+type lyricToolSet int
+
+const (
+	lyricToolsNone lyricToolSet = iota
+	lyricToolsPlain
+	lyricToolsAll
+)
 
 // lyricWheelOn makes the wheel over b adjust a value in fine steps: one a
 // notch, up for more, a touchpad's finer deltas adding up to one.
@@ -350,4 +362,29 @@ func (a *app) lyricWheelOn(b ui.Element, hint string, step func(int)) {
 		a.redraw()
 		return true
 	})
+}
+
+// seekStep is how far ← and → move.
+const seekStep = 5 * time.Second
+
+// seekKeys lets ← and → seek while the main window is active, unless an
+// interactive control or dialog owns those keys.
+func (a *app) seekKeys(c *ui.Context) {
+	if a.pl.Current() == nil || a.menu.open || a.dialogsUp > 0 || a.volumeOpen {
+		return
+	}
+	c.OnShortcut(0, ui.KeyLeft, func() { a.seekBy(-seekStep) })
+	c.OnShortcut(0, ui.KeyRight, func() { a.seekBy(seekStep) })
+}
+
+func (a *app) seekBy(d time.Duration) {
+	if a.pl.Current() == nil {
+		return
+	}
+	dur := a.pl.Duration()
+	to := max(a.pl.Position()+d, 0)
+	if dur > 0 {
+		to = min(to, max(dur-time.Second, 0))
+	}
+	a.pl.Seek(to)
 }
