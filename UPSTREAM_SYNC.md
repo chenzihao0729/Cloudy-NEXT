@@ -16,7 +16,7 @@
 ## 推送与 Release 发布规范
 
 1. 推送前确认 `origin` 是 `chenzihao0729/Cloudy-NEXT`，远端 `main` 包含本地 Cloudy-NEXT 定制提交；绝不把上游 `main` 同步回个人仓库。若远端意外变成上游内容，先备份远端提交，再按个人仓库推送策略恢复。
-2. 发布前核对版本号、`CHANGELOG.md` 对应版本说明、构建产物和更新清单；更新清单中的仓库地址、版本、签名及增量基线必须正确。
+2. `CHANGELOG.md` 以 `nya-owo/cloudy` 上游文件为准：上游更新后同步原文到本地，不另写或追加 Cloudy-NEXT 发布说明。发布时从上游日志中取对应版本的说明；版本号、构建产物和更新清单也要核对，更新清单中的仓库地址、版本、签名及增量基线必须正确。
 3. 检查远端是否已有 `v<版本>` 标签和 Release。若本地标签存在，先核验它指向的提交确实是 Cloudy-NEXT 发布提交且该提交已在个人 `main` 中；旧的、指向上游的本地标签只能先在本地纠正，不能直接推送。
 4. 将正确的版本标签推到个人仓库，触发 `.github/workflows/release.yml`。等待工作流成功，确认草稿 Release 的说明来自 `CHANGELOG.md`，安装包、完整更新归档、更新清单和适用的增量包均已上传，清单中的 URL 指向 Cloudy-NEXT Release。
 5. 工作流成功并核对资产后再发布 Release、设为最新版本；随后检查 Release 页面和 `releases/latest/download/update-windows-amd64.json`。工作流未成功或资产不完整时不要发布。
