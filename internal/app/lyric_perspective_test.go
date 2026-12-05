@@ -2,7 +2,6 @@ package app
 
 import (
 	"encoding/json"
-	"math"
 	"path/filepath"
 	"testing"
 	"time"
@@ -154,15 +153,6 @@ func TestLyricToolsWheelValues(t *testing.T) {
 		}
 		a.lyricWheelAt = time.Now().Add(-lyricWheelRest)
 		tt.Frame()
-	}
-	click("歌词字号增大")
-	wheel("恢复歌词字号", -3)
-	if got := a.lyricScale(); math.Abs(float64(got)-1.07) > 0.00001 {
-		t.Errorf("the wheel set scale to %v, want 107%%", got)
-	}
-	click("恢复歌词字号")
-	if got := a.lyricScale(); got != 1 {
-		t.Errorf("click reset scale to %v, want 100%%", got)
 	}
 	click("歌词提前 0.1 秒")
 	if got := loadSettingsFrom(a.settings.path).LyricShift; got != 100 {

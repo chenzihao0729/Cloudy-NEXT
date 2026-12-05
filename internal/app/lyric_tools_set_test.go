@@ -40,8 +40,8 @@ func TestLyricToolsFollowTheLyrics(t *testing.T) {
 	}
 }
 
-// Lyrics without times have no use for times or what shows under a line.
-func TestLyricToolsOfPlainLyrics(t *testing.T) {
+// The lyric tools leave font sizing in settings and show timing controls only for timed lyrics.
+func TestLyricToolsHideInlineFontSize(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.npPointer = true
@@ -53,8 +53,8 @@ func TestLyricToolsOfPlainLyrics(t *testing.T) {
 			a.lyricTools(c, 1, ui.Rect{X: 20, Y: 60, W: 430, H: 32}, tc.set)
 		}, 470, 160)
 		tt.Frame()
-		if _, ok := tt.Find("歌词字号增大"); !ok {
-			t.Errorf("set %v: no size", tc.set)
+		if _, ok := tt.Find("歌词字号增大"); ok {
+			t.Errorf("set %v: inline font size is visible", tc.set)
 		}
 		if _, ok := tt.Find("歌词提前 0.1 秒"); ok != tc.time {
 			t.Errorf("set %v: times shown %v", tc.set, ok)
@@ -62,8 +62,8 @@ func TestLyricToolsOfPlainLyrics(t *testing.T) {
 		if _, ok := tt.Find("原文下方显示意译"); ok != tc.time {
 			t.Errorf("set %v: under shown %v", tc.set, ok)
 		}
-		if _, ok := tt.Find("更多歌词设置"); ok {
-			t.Errorf("set %v: the settings are at the top right now, not with the lyrics", tc.set)
+		if _, ok := tt.Find("更多歌词设置"); !ok {
+			t.Errorf("set %v: no settings button", tc.set)
 		}
 	}
 }

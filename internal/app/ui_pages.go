@@ -74,7 +74,6 @@ func (a *app) homePage(c *ui.Context) {
 			switch id {
 			case "daily":
 				if len(a.recPlaylists) > 0 {
-					a.sectionWithTitle(c, "home-daily-title", "今日为你推荐")
 					a.recommendedGrid(c)
 				}
 			case "radar":

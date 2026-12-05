@@ -223,11 +223,11 @@ func (a *app) lyricScale() float32 {
 }
 
 // lyricTools are under the volume while the pointer is over the window, in
-// at, a box in the row of the cover and the lyrics: their size, and how early
-// or late they run, kept for each song. They are of the view rather than over
-// it, as the tabs are: two capsules in a hairline, their words as faint as
-// the tabs' until the pointer is on them, and a value set brighter than one
-// left as it was.
+// at, a box in the row of the cover and the lyrics: timing, what shows under
+// each line, and more lyrics settings. They are of the view rather than over
+// it, as the tabs are: capsules in a hairline, their words as faint as the
+// tabs' until the pointer is on them, and a value set brighter than one left
+// as it was.
 func (a *app) lyricTools(c *ui.Context, id int64, at ui.Rect, set lyricToolSet) {
 	s := &a.settings
 	shift := s.LyricShift
@@ -239,10 +239,6 @@ func (a *app) lyricTools(c *ui.Context, id int64, at ui.Rect, set lyricToolSet) 
 		s.LyricShift = shift
 		s.LyricShiftBySong = nil
 	}
-	size := func(by float64) {
-		s.LyricScale = math.Max(0.7, math.Min(float64(a.lyricScale())+by, 1.6))
-	}
-	scale := int(math.Round(float64(a.lyricScale()) * 100))
 	// What the wheel set is kept once it rests, not at each notch.
 	if !a.lyricWheelAt.IsZero() {
 		if left := lyricWheelRest - time.Since(a.lyricWheelAt); left > 0 {
@@ -254,7 +250,7 @@ func (a *app) lyricTools(c *ui.Context, id int64, at ui.Rect, set lyricToolSet) 
 	}
 	// Hidden till the pointer comes over them: most of the time no one
 	// needs them, and they are in the way of the cover's calm.
-	const toolsWidth float32 = 456 // four fixed-width groups and their three gaps
+	const toolsWidth float32 = 338 // three groups, two gaps and the horizontal padding
 	bar := ui.Row(c.Key("lyric-tools")).Absolute().Left(at.X+(at.W-toolsWidth)/2).Top(at.Y-8).Width(toolsWidth).Padding(8, 0, 8, 0).
 		Justify(ui.Center).Gap(10).AlignItems(ui.Center).Label("歌词调整")
 	reveal(bar, bar.Hovered()).Children(func() {
@@ -293,15 +289,6 @@ func (a *app) lyricTools(c *ui.Context, id int64, at ui.Rect, set lyricToolSet) 
 			return func(fg ui.Color) ui.Element {
 				return ui.Text(c, text).FontSize(12).FontFeatures("tnum").TextColor(fg)
 			}
-		}
-		// The size, between a small A and a large one.
-		if set >= lyricToolsPlain {
-			group("size", func() {
-				chip("smaller", "歌词字号减小", 30, false, func() { size(-0.1) }, word("A", 11))
-				value := chip("scale", "恢复歌词字号", 48, scale != 100, func() { s.LyricScale = 1 }, number(fmt.Sprintf("%d%%", scale)))
-				a.lyricWheelOn(value, "滚动滚轮微调字号，点击恢复 100%", func(n int) { size(float64(n) / 100) })
-				chip("larger", "歌词字号增大", 30, false, func() { size(0.1) }, word("A", 16))
-			})
 		}
 		if set >= lyricToolsAll {
 			group("time", func() {
