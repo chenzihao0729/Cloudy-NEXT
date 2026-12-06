@@ -78,6 +78,7 @@ type Player struct {
 	Leaving func()
 
 	stretcher *stretch                // between the stream and what plays, for a speed
+	layer     *stemLayer              // under the stretch, a join's stems
 	curSpeed  float64                 // the speed the track playing plays at
 	heardGen  int                     // the load whose listening was told, so it is told once
 	fx        atomic.Pointer[Effects] // the effects, which every track's sound goes through
@@ -143,6 +144,11 @@ type Player struct {
 	// end and the next one's start fall, for smart transitions to join
 	// on, in place of the estimate (automix.Analyzer).
 	Beats BeatFinder
+
+	// Stems, if set, parts a song's end and the next one's start into
+	// their drums, bass and vocals, for smart transitions to hand over
+	// voice by voice (automix.Analyzer).
+	Stems StemFinder
 
 	ending  *ending       // how the track playing ends, measured or on its way
 	endWait int           // the load whose end is looked at again in a moment (due)
@@ -1010,7 +1016,7 @@ func (p *Player) stop() {
 			out.Close()
 		})
 	}
-	p.out, p.stream, p.info, p.stretcher, p.curSpeed = nil, nil, nil, nil, 1
+	p.out, p.stream, p.info, p.stretcher, p.layer, p.curSpeed = nil, nil, nil, nil, nil, 1
 	p.loading = false
 	p.seeking = false
 	p.fade.attach(nil, 1)
@@ -1244,7 +1250,8 @@ func (p *Player) opened(gen int, t netease.Track, info *netease.Stream, s stream
 	checked := &checkedStream{stream: s}
 	p.stream, p.info = checked, info
 	p.gain = p.startGain(gen, t, info, s)
-	p.stretcher = newStretch(checked, p.speedOf(&t))
+	p.layer = newStemLayer(checked)
+	p.stretcher = newStretch(p.layer, p.speedOf(&t))
 	p.curSpeed = p.stretcher.speed
 	shaped := newShaper(p.stretcher, &p.fx, &p.fxGlide)
 	dk := newDeck(shaped)
@@ -1263,6 +1270,9 @@ func (p *Player) opened(gen int, t netease.Track, info *netease.Stream, s stream
 	p.crossing = nil
 	if crossIn <= 0 {
 		cw = nil
+	}
+	if cw != nil && cw.stems != nil {
+		p.layer.use(cw.stems)
 	}
 	level := 1.0
 	if (p.pending > 0 || crossIn > 0) && cw == nil {
