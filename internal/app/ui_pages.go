@@ -618,15 +618,12 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 						explicitBadge(c, p.muted, p.bg, 13)
 					}
 					if tr.RequiresVIP() {
-						ui.Text(c, "VIP").FontSize(9).FontWeight(800).TextColor(p.accent).Padding(0, 4).Radius(3).Border(1, p.accent.Alpha(0.6))
+						songVIPTag(c, p.accent)
 					}
 					if batch {
 						ui.Text(c, tr.ArtistNames()).FontSize(12.5).TextColor(p.muted).SingleLine().Shrink(1).MinWidth(0)
 					} else {
 						a.artistLinks(c, tr, p.muted, p.text).FontSize(12.5).SingleLine().Shrink(1).MinWidth(0)
-					}
-					if actsFit {
-						a.rowActs(c, row, tr, pid, hovered || a.rowActsHeld(tr))
 					}
 					// Source badges explain a merged result. A platform-scoped search
 					// already identifies its source in the search control.
@@ -636,10 +633,13 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 						}
 					}
 					if tr.Reason != "" {
-						ui.Text(c, tr.Reason).FontSize(10.5).FontWeight(600).TextColor(p.accent).Padding(1, 6).Radius(999).Background(p.accent.Alpha(0.1)).SingleLine()
+						ui.Text(c, tr.Reason).FontSize(10.5).FontWeight(600).TextColor(p.accent).Padding(1, 6).Radius(999).Background(p.accent.Alpha(0.1)).SingleLine().Shrink(0)
 					}
 				})
 			})
+			if actsFit {
+				a.rowActs(c, row, tr, pid, hovered || a.rowActsHeld(tr))
+			}
 			if wide {
 				// As quiet as the artists under the title, brightening only
 				// under its own pointer rather than with the whole song row.

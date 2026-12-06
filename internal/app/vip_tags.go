@@ -21,6 +21,13 @@ func vipTag(c *ui.Context, text string, svip bool) ui.Element {
 	return vipTagSized(c, text, svip, 9.5)
 }
 
+// songVIPTag centers the small VIP mark inside its outline in song rows.
+func songVIPTag(c *ui.Context, color ui.Color) ui.Element {
+	return ui.Row(c).Height(16).Padding(0, 4).Shrink(0).Center().Radius(3).Border(1, color.Alpha(0.6)).Children(func() {
+		ui.Text(c, "VIP").FontSize(9).FontWeight(800).LineHeight(1).TextColor(color).SingleLine()
+	})
+}
+
 // vipTagSized is vipTag at size, its height that of a line of it.
 func vipTagSized(c *ui.Context, text string, svip bool, size float32) ui.Element {
 	bg, ink := ui.Hex("#2b2622"), ui.Hex("#f0d3a0")

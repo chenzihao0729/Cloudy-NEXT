@@ -254,7 +254,7 @@ func (a *app) recognizedRow(c *ui.Context, order int, result recognition.Result,
 					explicitBadge(c, ink.muted, a.pal.bg, 13)
 				}
 				if track.RequiresVIP() {
-					ui.Text(c, "VIP").FontSize(9).FontWeight(800).TextColor(a.pal.accent).Padding(0, 4).Radius(3).Border(1, a.pal.accent.Alpha(0.6))
+					songVIPTag(c, a.pal.accent)
 				}
 				a.artistLinks(c, &track, ink.muted, ink.text).FontSize(12).SingleLine().Shrink(1).MinWidth(0)
 			})

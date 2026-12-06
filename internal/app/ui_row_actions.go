@@ -8,9 +8,9 @@ import (
 
 // A song's row, under the pointer, shows what can be done with it without
 // playing it, after its title, as NetEase's own app does (#245): download
-// it, add it to a playlist, read its comments, and its menu. They keep
-// their room in the row, which they come into as it is looked at, and stay
-// while a menu one of them opened is open.
+// it, add it to a playlist, or read its comments. The row's context menu
+// opens on right-click. The buttons keep their room in the row, which they
+// come into as it is looked at, and stay while a menu one of them opened is open.
 
 // The icons of a row's buttons, drawn round as NetEase draws them.
 var (
@@ -23,10 +23,12 @@ var (
 )
 
 // rowActsSize is how large a row's icons are, and rowActsW how wide its
-// four buttons are together: each the icon and 12 round it, 2 apart.
+// three buttons are together: each the icon and 12 round it, 2 apart.
 const (
-	rowActsSize = 16
-	rowActsW    = 4*(rowActsSize+12) + 3*2
+	rowActsSize  = 16
+	rowActsW     = 3*(rowActsSize+12) + 2*2
+	rowActsInset = 16
+	rowActsShift = -6
 )
 
 // rowActsFit reports whether a page w wide has room for a row's buttons.
@@ -46,24 +48,9 @@ func (a *app) rowActs(c *ui.Context, row ui.Element, tr *netease.Track, pid int6
 	if a.motion != motionOff {
 		k = row.AnimateTo("acts", k, motionHover)
 	}
-	// Reserve horizontal room in the artist line, but paint the taller buttons
-	// over that room. Their height must not enlarge the text column and recenter
-	// the song title when the pointer enters the row.
-	slot := ui.Box(c.Key("acts-slot")).Width(rowActsW + 10).Height(15).Shrink(0)
-	acts := ui.Row(c.Key("acts")).Absolute().Right(0).Top(-6.5).Width(rowActsW).Height(rowActsSize + 12).Gap(2).AlignItems(ui.Center).Justify(ui.End)
-	if k < 0.999 {
-		acts.Opacity(k)
-	}
-	if !show {
-		// Away, they take no clicks: the row's are its own.
-		acts.PassThrough()
-	}
-	if k < 0.005 {
-		// Gone, they are not built, their room kept: a long list's rows
-		// would have four buttons each, read out and clicked by name.
-		slot.Children(func() { acts.Children(func() {}) })
-		return
-	}
+	// The slot is a full row high, between the song details and album. Its
+	// controls stay centered in the row and clear of the album column.
+	slot := ui.Box(c.Key("acts-slot")).Width(rowActsW + rowActsInset).Height(songRowH).Shrink(0)
 	ink := p.muted
 	song := *tr
 	// A right click on one of them is on the row: its menu.
@@ -72,6 +59,22 @@ func (a *app) rowActs(c *ui.Context, row ui.Element, tr *netease.Track, pid int6
 		return b
 	}
 	slot.Children(func() {
+		acts := ui.Row(c.Key("acts")).Absolute().Right(rowActsInset).Top((songRowH - (rowActsSize + 12)) / 2).
+			Width(rowActsW).Height(rowActsSize + 12).Gap(2).AlignItems(ui.Center).Justify(ui.End)
+		acts.Translate(rowActsShift, 0)
+		if k < 0.999 {
+			acts.Opacity(k)
+		}
+		if !show {
+			// Away, they take no clicks: the row's are its own.
+			acts.PassThrough()
+		}
+		if k < 0.005 {
+			// Gone, they are not built, their room kept: a long list's rows
+			// would have three buttons each, read out and clicked by name.
+			acts.Children(func() {})
+			return
+		}
 		acts.Children(func() {
 			netEase := tr.ID > 0 && tr.ProgramID == 0
 			if netEase {
@@ -99,11 +102,6 @@ func (a *app) rowActs(c *ui.Context, row ui.Element, tr *netease.Track, pid int6
 				}
 			} else {
 				ui.Box(c).Size(rowActsSize+12, rowActsSize+12)
-			}
-			more := menu(iconButton(c.Key("more"), iconMore, rowActsSize, ink, "更多")).Tooltip("更多")
-			if more.Clicked() {
-				a.more.rowActs = song.ID
-				a.menuBelow(more, false, a.songActions(&song, pid), a.songHead(&song))
 			}
 		})
 	})
