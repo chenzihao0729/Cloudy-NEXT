@@ -370,6 +370,7 @@ type app struct {
 	wallState             wallState    // the wall of the queue's covers, as it is dragged
 	quiet                 quietState   // the quiet parts of the song playing, for its hot comments
 	captions              captionState // the episode playing's captions, and the model that writes them
+	automix               automixState // the models of smart transitions, and the helper running them
 	sig                   playerSig
 	quitting              bool
 
@@ -567,6 +568,7 @@ func Run() error {
 		a.pl.Normalize = func() bool { return a.settings.Normalize }
 		a.pl.Crossfade = a.crossfade
 		a.pl.Smart = a.smartTransition
+		a.useAutomix()
 		a.pl.Cache = newSongCache(a.settings.CacheFolder, a.settings.CacheMB)
 		a.pl.Loud = openLoudness()
 		go player.DropStreamSpools()
