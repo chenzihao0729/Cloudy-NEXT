@@ -61,6 +61,9 @@ type route struct {
 type app struct {
 	qqArtists map[string]*qqArtistData
 	qqAlbums  map[string]*qqAlbumData
+	// scrobbleStart is the song whose start NetEase was told, for its end
+	// to follow (scrobble.go); zero when none.
+	scrobbleStart netease.ScrobblePlay
 
 	savingCover bool // a cover fetch or save dialog is already in progress
 
@@ -604,6 +607,7 @@ func Run() error {
 			a.syncCaptions()
 			a.syncThumbs()
 			a.syncPresence()
+			a.scrobbleStarted()
 			// 暂停后的桌面歌词已停止定时刷新，恢复播放时需唤醒其他窗口。
 			a.redraw()
 		}
