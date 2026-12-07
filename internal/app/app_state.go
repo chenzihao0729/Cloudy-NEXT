@@ -98,4 +98,5 @@ type settingsView struct {
 	preview         npPreview              // Now Playing in small, at the head of its page
 	glassPv         npPreview
 	viewTop float32 // the top of the settings page's view
+	fontLang int // language selected in font settings
 }
