@@ -97,4 +97,5 @@ type settingsView struct {
 	thumbs          map[string]*sceneThumb // the backdrops' pictures on their cards
 	preview         npPreview              // Now Playing in small, at the head of its page
 	glassPv         npPreview
+	viewTop float32 // the top of the settings page's view
 }
