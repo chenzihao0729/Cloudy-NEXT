@@ -34,13 +34,9 @@ var searchKinds = []struct {
 
 // searchData is what a search found, as far as its pages have loaded.
 type searchData struct {
-<<<<<<< HEAD
 	res   netease.SearchResult
 	page  paged
 	multi *multiSearch
-=======
-	res  netease.SearchResult
-	page paged
 	// extra is how many more results res holds than the search's pages
 	// brought, which the next page starts after: the original, added,
 	// is one more, and left out of a later page as already shown, one fewer.
@@ -48,7 +44,6 @@ type searchData struct {
 	// original is the song most of a song search's covers are of, put
 	// first and marked 原唱.
 	original int64
->>>>>>> 8ede754 (搜索时把原唱放在第一位并标出 (#484) (#486))
 }
 
 // search searches for q, of the kind last searched for.
@@ -120,7 +115,7 @@ func (a *app) moreResults(r route, d *searchData) {
 		res, err := searchResults(r.query, r.kind, searchLimit, offset)
 		n := res.Len()
 		var original int64
-		if err == nil && offset == 0 && r.kind == netease.SearchSongs {
+		if err == nil && offset == 0 && r.kind == netease.SearchSongs && r.platform == "" {
 			res.Songs, original = originalFirst(res.Songs)
 		}
 		a.post(func() {
