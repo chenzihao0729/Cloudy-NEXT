@@ -489,6 +489,113 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 		a.trackList.KeepOffset = false
 		a.trackLayout = trackRowLayout{}
 	}
+<<<<<<< HEAD
+=======
+	// The columns of a song's row, the at-th, which its card shows too as it
+	// is dragged.
+	ordering := own != nil && a.ordering(own.ID)
+	// What can be done with a song, in its row as it is looked at (#245).
+	actsFit := !batch && !ordering && rowActsFit(a.pageWidth(c))
+	cells := func(c *ui.Context, row ui.Element, tr *netease.Track, at int, hovered bool) {
+		playing := cur != nil && cur.ID == tr.ID
+		selected := batch && a.batch.selected[tr.ID]
+		length, faint := clock(tr.Length()), p.faint
+		if d.moving() && tr.ID == d.id && len(d.ids) > 1 {
+			// How many its card stands for.
+			length, faint = fmt.Sprintf("%d 首", len(d.ids)), p.accent
+		}
+		ui.Box(c).Width(26).Center().Children(func() {
+			if ordering && !selected && !hovered {
+				ui.Textf(c, "%d", at+1).FontSize(13).FontFeatures("tnum").TextColor(p.faint)
+				return
+			}
+			if batch {
+				a.batchCheck(c, selected)
+				return
+			}
+			if playing {
+				a.nowPlayingBars(c)
+				return
+			}
+			a.indexOrPlay(c, row, at+1, hovered && tr.Playable(), p.text, p.faint)
+		})
+		if covers {
+			grown := float32(1)
+			if hovered {
+				grown = 1.08
+			}
+			a.trackCover(c, tr, 96, 38, 8).AnimatePose(ui.Pose{Scale: grown}, ui.Snappy)
+		}
+		ui.Column(c).Grow(3).Basis(0).MinWidth(0).Gap(3).Children(func() {
+			name := p.text
+			if playing {
+				name = p.accent
+			}
+			spans := []ui.Span{{Text: tr.Name, Weight: 600, Color: name}}
+			if len(tr.Alias) > 0 {
+				spans = append(spans, ui.Span{Text: "（" + tr.Alias[0] + "）", Color: p.faint})
+			}
+			ui.RichText(c, spans...).FontSize(14).SingleLine()
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				if tr.Explicit() {
+					explicitBadge(c, p.muted, p.bg, 13)
+				}
+				if a.route.page == pageSearch && a.isSearchOriginal(tr) {
+					originalBadge(c, p.muted)
+				}
+				if !tr.Playable() {
+					ui.Text(c, "VIP").FontSize(9).FontWeight(800).TextColor(p.accent).Padding(0, 4).Radius(3).Border(1, p.accent.Alpha(0.6))
+				}
+				if batch {
+					ui.Text(c, tr.ArtistNames()).FontSize(12.5).TextColor(p.muted).SingleLine().Shrink(1).MinWidth(0)
+				} else {
+					a.artistLinks(c, tr, p.muted, p.text).FontSize(12.5).SingleLine().Shrink(1).MinWidth(0)
+				}
+				if tr.Reason != "" {
+					ui.Text(c, tr.Reason).FontSize(10.5).FontWeight(600).TextColor(p.accent).Padding(1, 6).Radius(999).Background(p.accent.Alpha(0.1)).SingleLine()
+				}
+			})
+		})
+		if actsFit {
+			a.rowActs(c, row, tr, pid, hovered || a.rowActsHeld(tr))
+		}
+		if wide {
+			// As quiet as the artists under the title, a column of the
+			// list rather than a word floating in it; brighter as the row
+			// is looked at.
+			shade := p.muted.Alpha(0.85)
+			if hovered {
+				shade = p.text.Alpha(0.85)
+			}
+			album := ui.RichText(c.Key("album-column")).Grow(2).Basis(0).MinWidth(0).FontSize(12.5).TextColor(shade).SingleLine()
+			if a.motion != motionOff {
+				// Coming and going as the drawer takes its room.
+				album.Transition(ui.ElementTransition{Animation: &motionFade, Colors: true, Enter: &ui.Motion{}, Exit: &ui.Motion{}})
+			}
+			album.Children(func() {
+				if batch || tr.Album.ID == 0 {
+					ui.Text(c, tr.Album.Name)
+				} else {
+					a.link(c.Key("album"), tr.Album.Name, shade, p.text, route{page: pageAlbum, id: tr.Album.ID})
+				}
+			})
+		}
+		// A liked song's heart shows; the others' as the pointer is on them.
+		// A downloaded song, NetEase's still, has one too (1.3.10); a
+		// file NetEase knows nothing of keeps the room, its row in line.
+		if !batch {
+			ui.Box(c).Size(32, 32).Center().Children(func() {
+				if !heartless(tr) && (a.liked[tr.ID] || hovered) {
+					a.likeButton(c.Key("like"), tr, 15, p.muted)
+				}
+			})
+		}
+		ui.Text(c, length).FontSize(12.5).FontFeatures("tnum").TextColor(faint).Width(44).TextAlign(ui.End)
+		if ordering {
+			songGrip(c, p, hovered || d.moving() && tr.ID == d.id)
+		}
+	}
+>>>>>>> 8ede754 (搜索时把原唱放在第一位并标出 (#484) (#486))
 	rowAt := func(i int) {
 		if i == 0 {
 			// An album opening or closing: the head comes in with the rows.
