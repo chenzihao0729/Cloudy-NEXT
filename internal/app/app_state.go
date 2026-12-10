@@ -91,12 +91,13 @@ type settingsView struct {
 	accentDraft     accentPick // the color well open, and the color it shows
 	fontPick        fontPicker // the dialog of the system's fonts
 	confirmGlass    bool       // asking before enabling global liquid glass
+	latentOpen      bool       // the rows that configure 隐现 are expanded
 	materialOpen    bool       // the parts of the material show, to set each
 	sourceLogs      bool
 	sourceLogScroll ui.ScrollState
 	thumbs          map[string]*sceneThumb // the backdrops' pictures on their cards
 	preview         npPreview              // Now Playing in small, at the head of its page
 	glassPv         npPreview
-	viewTop float32 // the top of the settings page's view
-	fontLang int // language selected in font settings
+	viewTop         float32 // the top of the settings page's view
+	fontLang        int     // language selected in font settings
 }
