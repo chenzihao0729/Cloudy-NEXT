@@ -120,6 +120,14 @@ func (a *app) searchField(c *ui.Context) {
 			Placeholder("搜索歌曲、歌手、播客").FontSize(13).Label("搜索")
 		a.songRecognitionButton(c)
 		q := strings.TrimSpace(a.query)
+		// With something typed, an ✕ takes it all away; the field keeps
+		// the focus it had.
+		if a.query != "" {
+			iconButton(c.Key("clear-query"), iconX, 14, p.muted, "清除").Size(24, 28).KeepFocus().OnClick(func() {
+				a.query = ""
+			})
+		}
+
 		s := &a.suggestions
 		focused := in.Focused()
 		if focused && !platformOpen && q != "" {
