@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"netease-music-mygo/internal/speech"
 )
@@ -109,14 +110,90 @@ func Download(ctx context.Context, root string, progress func(done, total int64)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	for _, f := range modelFiles {
-		if err := speech.FetchGzip(ctx, dir, f, func(n int64) { progress(before+n, total) }); err != nil {
-			return err
-		}
-		before += f.GzSize
-		progress(before, total)
+	return downloadFiles(ctx, modelFiles, before, total, 3, func(ctx context.Context, f speech.GzipFile, got func(int64)) error {
+		return speech.FetchGzip(ctx, dir, f, got)
+	}, progress)
+}
+
+// downloadFiles fetches a small set of independent model assets together.
+// Their byte counts are combined for the settings' single progress bar.
+func downloadFiles(ctx context.Context, files []speech.GzipFile, before, total int64, workers int,
+	fetch func(context.Context, speech.GzipFile, func(int64)) error, progress func(done, total int64),
+) error {
+	if len(files) == 0 {
+		return nil
 	}
-	return nil
+	workers = min(max(workers, 1), len(files))
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var mu sync.Mutex
+	done := make([]int64, len(files))
+	var reported int64
+	report := func() {
+		if progress == nil {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		current := before
+		for _, n := range done {
+			current += n
+		}
+		// A failed source may restart a file from its beginning. Keep the
+		// progress bar steady while the retry downloads those bytes again.
+		reported = max(reported, current)
+		progress(reported, total)
+	}
+
+	jobs := make(chan int, len(files))
+	for i := range files {
+		jobs <- i
+	}
+	close(jobs)
+
+	var wg sync.WaitGroup
+	var firstErr error
+	var errOnce sync.Once
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case i, ok := <-jobs:
+					if !ok {
+						return
+					}
+					f := files[i]
+					err := fetch(ctx, f, func(n int64) {
+						mu.Lock()
+						done[i] = min(max(n, done[i]), f.GzSize)
+						mu.Unlock()
+						report()
+					})
+					if err != nil {
+						errOnce.Do(func() {
+							firstErr = err
+							cancel()
+						})
+						return
+					}
+					mu.Lock()
+					done[i] = f.GzSize
+					mu.Unlock()
+					report()
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return firstErr
+	}
+	return ctx.Err()
 }
 
 // Remove removes the models from root; the runtime stays, for captions.
