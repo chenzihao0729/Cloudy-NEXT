@@ -168,6 +168,20 @@ func (a *app) moreMultiSearch(r route, d *searchData) {
 					d.page.loading = !final
 					if len(m.platforms) != 1 {
 						sortSearchBatch(r.query, d.res.Songs)
+						// Only mark an original already returned by the catalogs; keep
+						// Cloudy-NEXT's cross-platform ranking and merged source rows.
+						counts := map[int64]int{}
+						for _, song := range d.res.Songs {
+							if song.Origin != nil {
+								counts[song.Origin.ID]++
+							}
+						}
+						d.original = 0
+						for _, song := range d.res.Songs {
+							if counts[song.ID] > counts[d.original] {
+								d.original = song.ID
+							}
+						}
 					}
 				})
 			case <-ctx.Done():

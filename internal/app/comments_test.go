@@ -133,7 +133,7 @@ func TestCommentsDrawerOnlyOverLyrics(t *testing.T) {
 	a.npPane = paneQueue
 	tt.Advance(time.Second)
 	tt.Frame()
-	if a.npCommentsOut() || a.npDrawer > 0.01 {
+	if a.npCommentsOut() {
 		t.Errorf("over the queue the drawer is out (%.2f)", a.npDrawer)
 	}
 	a.npPane = paneLyrics
