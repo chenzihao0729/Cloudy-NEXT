@@ -16,7 +16,7 @@ import (
 // model's Python. Another export of the same checkpoint,
 // ashudesai/songbird-models' final0.onnx, hears only the first 300 frames
 // of a chunk: its graph was traced on 300.
-const modelsBase = "https://github.com/nya-owo/cloudy/releases/download/automix-models-1/"
+const modelsBase = "https://github.com/chenzihao0729/Cloudy-NEXT/releases/download/automix-models-1/"
 
 // ModelsName is the models' directory under the models' root.
 const ModelsName = "automix-1"

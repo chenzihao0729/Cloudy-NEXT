@@ -58,7 +58,7 @@ func scrobbleSend(f func()) {
 }
 
 func (a *app) scrobbling(t *netease.Track) bool {
-	return scrobbleWorks && a.settings.Scrobble && a.profile != nil && t != nil && t.ID > 0 && t.ProgramID == 0
+	return scrobbleWorks && a.settings.Scrobble && a.profile != nil && t != nil && t.Source == nil && t.ID > 0 && t.ProgramID == 0
 }
 
 func scrobblePlayOf(t netease.Track, level string) netease.ScrobblePlay {

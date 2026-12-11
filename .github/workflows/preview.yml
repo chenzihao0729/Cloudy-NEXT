@@ -4,9 +4,9 @@
 # Also started by hand.
 #
 # It is of the newest commit of main whose tests passed. Its version is of
-# the release it leads to, in NEXT_VERSION: 1.4.5-preview.7 before 1.4.5,
-# which leaves 1.4.3 and 1.4.4 for fixes of 1.4.2. It is a prerelease, which
-# is never the latest that the releases' listeners update from.
+# the release it leads to, in NEXT_VERSION: 1.5.0-preview.1 before 1.5.0.
+# A preview is a prerelease and is never the latest that release-channel
+# listeners update from.
 #
 # Installed previews find it by the manifests of the prerelease tagged
 # "preview", whose address stays: they go up last, over the ones before.

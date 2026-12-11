@@ -677,7 +677,7 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 			ui.Text(c, clock(tr.Length())).FontSize(12.5).FontFeatures("tnum").TextColor(p.faint).Width(44).TextAlign(ui.End)
 		})
 		if batch && row.Clicked() {
-			a.toggleBatch(tr.ID)
+			a.clickBatch(tracks, i, row.ClickModifiers())
 		} else if !batch && row.DoubleClicked() {
 			search := a.route.page == pageSearch
 			play := func() {

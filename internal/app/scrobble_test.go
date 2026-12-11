@@ -50,6 +50,7 @@ func TestScrobble(t *testing.T) {
 		{song, 10 * time.Second, false},
 		{netease.Track{ID: 8, ProgramID: 3}, time.Minute, true},
 		{netease.Track{ID: -9, LocalPath: "a.mp3"}, time.Minute, true},
+		{netease.Track{ID: 9, Source: &netease.SourceTrack{Platform: "tx", ID: "external-song"}}, time.Minute, true},
 	} {
 		a.listened(c.tr, c.played, c.ended)
 	}

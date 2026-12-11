@@ -188,7 +188,6 @@ type automationState struct {
 	// Transition is how the last smart transition was planned, in words.
 	Transition string `json:"transition,omitempty"`
 }
-}
 
 // automationOutput is the audio output's format: exclusive with the
 // device to itself, else shared, with why where exclusive was asked for.
