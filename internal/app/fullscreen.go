@@ -2,6 +2,8 @@ package app
 
 import "github.com/egoist/mygo/ui"
 
+const npTopGap = 4
+
 // The window can take the whole screen, the taskbar too: F11, from any
 // page, or the button at Now Playing's top right go in and out, as Escape
 // goes out. Hiding the window or quitting leaves it, so that it never

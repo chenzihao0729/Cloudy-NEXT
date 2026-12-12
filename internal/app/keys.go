@@ -105,10 +105,9 @@ func (a *app) shortcutSetting(id string) (key string, off bool) {
 }
 
 // toggleAgain has the song playing play once more as it ends, or not any
-// more, as the song menu's 再听一遍 does. Not in a room, where both hear the
-// same.
+// more, as the song menu's 再听一遍 does.
 func (a *app) toggleAgain() {
-	if a.pl.Current() == nil || a.together.in {
+	if a.pl.Current() == nil {
 		return
 	}
 	on := !a.pl.Again()

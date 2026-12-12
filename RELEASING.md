@@ -1,5 +1,15 @@
 # Releasing
 
+## Cloudy-NEXT owner overrides
+
+This repository is maintained independently. The upstream release steps below do not apply to Cloudy-NEXT unless the owner explicitly changes these rules:
+
+- Never upload, publish, edit, or delete GitHub Releases. The owner uploads release assets manually.
+- Do not create or push version tags as part of packaging; tags trigger the upstream-derived release workflow and may start an unintended upload.
+- A packaging request means build locally with `go tool mygo build -platform windows/amd64`, including the installer, full update archive, signed manifest, and deltas available from the owner's existing release manifests. Do not pass `-upload`.
+- Do not run the full test suite unless the owner explicitly asks. Run only targeted tests, builds, or static checks relevant to the change and report what was not run.
+- Push source to `chenzihao0729/Cloudy-NEXT` `main` only when asked; never sync or merge upstream `main` into the owner's branch.
+
 Cloudy is released from `nya-owo/cloudy`, the remote called `fork` in the local clone. `origin` is the original project, egoist/mygo-cloudmusic, which was taken down in November 2026: never push there. Only Windows is built.
 
 1. Start from the last released main, in a clean worktree, not from an old local branch:
