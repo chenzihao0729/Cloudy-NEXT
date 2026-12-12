@@ -48,28 +48,35 @@ func MiguArtist(ctx context.Context, id string) (ArtistProfile, error) {
 			}
 		}
 	}
+	type albumItem struct {
+		View     string      `json:"view"`
+		ID       string      `json:"resId"`
+		Image    string      `json:"img"`
+		Name     string      `json:"txt"`
+		Artist   string      `json:"txt2"`
+		Date     string      `json:"txt3"`
+		Contents []albumItem `json:"contents"`
+	}
 	var albums struct {
 		Code string `json:"code"`
 		Data struct {
-			Contents []struct {
-				View   string `json:"view"`
-				ID     string `json:"resId"`
-				Image  string `json:"img"`
-				Name   string `json:"txt"`
-				Artist string `json:"txt2"`
-				Date   string `json:"txt3"`
-			} `json:"contents"`
+			Contents []albumItem `json:"contents"`
 		} `json:"data"`
 	}
 	address = "https://app.c.nf.migu.cn/bmw/singer/album/v1.0?singerId=" + url.QueryEscape(id) + "&pageNo=1"
 	if err := getJSON(ctx, address, "https://music.migu.cn/", &albums); err != nil {
 		return ArtistProfile{}, err
 	}
-	for _, album := range albums.Data.Contents {
-		if album.View == "ZJ-Album-Item" {
-			profile.Albums = append(profile.Albums, ArtistAlbum{ID: album.ID, Name: album.Name, CoverURL: miguImageURL(album.Image), Date: album.Date})
+	var collectAlbums func([]albumItem)
+	collectAlbums = func(items []albumItem) {
+		for _, album := range items {
+			if album.View == "ZJ-Album-Item" && album.ID != "" && album.Name != "" {
+				profile.Albums = append(profile.Albums, ArtistAlbum{ID: album.ID, Name: album.Name, CoverURL: miguImageURL(album.Image), Date: album.Date})
+			}
+			collectAlbums(album.Contents)
 		}
 	}
+	collectAlbums(albums.Data.Contents)
 	return profile, nil
 }
 

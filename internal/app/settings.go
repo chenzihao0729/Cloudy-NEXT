@@ -375,6 +375,8 @@ type settings struct {
 	LocalFolders []string `json:"localFolders,omitempty"`
 	// SearchHistory keeps submitted keywords, most recent first.
 	SearchHistory []string `json:"searchHistory,omitempty"`
+	// SearchPlatform is the source selected by the search field; empty searches all.
+	SearchPlatform string `json:"searchPlatform,omitempty"`
 	// RecognizeMic has songs recognized (听歌识曲) from the microphone rather
 	// than from what the computer plays.
 	RecognizeMic bool `json:"recognizeMic,omitempty"`

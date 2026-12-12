@@ -372,7 +372,7 @@ func sameSearchRecording(a, b netease.Track) bool {
 	if !sameSearchTitle(a.Name, b.Name) {
 		return false
 	}
-	if a.Album.Name == "" || b.Album.Name == "" || sourcecatalog.Normalize(a.Album.Name) != sourcecatalog.Normalize(b.Album.Name) || a.Duration <= 0 || b.Duration <= 0 {
+	if a.Duration <= 0 || b.Duration <= 0 || !sameSearchArtists(a, b) {
 		return false
 	}
 	delta := a.Duration - b.Duration
@@ -382,7 +382,16 @@ func sameSearchRecording(a, b netease.Track) bool {
 	if delta > 3000 {
 		return false
 	}
-	return sameSearchArtists(a, b)
+	if a.Album.Name == "" || b.Album.Name == "" {
+		// Without album evidence, accept only exact normalized titles and a
+		// near-identical length before filling the missing catalog metadata.
+		if sourcecatalog.NormalizeTitle(a.Name) != sourcecatalog.NormalizeTitle(b.Name) || delta > 1000 {
+			return false
+		}
+	} else if sourcecatalog.Normalize(a.Album.Name) != sourcecatalog.Normalize(b.Album.Name) {
+		return false
+	}
+	return true
 }
 
 func sameSearchArtists(a, b netease.Track) bool {
@@ -504,9 +513,7 @@ func mergeSearchRecordings(existing, incoming []netease.Track) []netease.Track {
 			if existing[i].Source != nil && song.Source == nil && song.ID > 0 {
 				previous := existing[i]
 				existing[i] = song
-				if existing[i].Album.PicURL == "" {
-					existing[i].Album.PicURL = previous.Album.PicURL
-				}
+				fillSearchMetadata(&existing[i], previous)
 				for j := range existing[i].Artists {
 					for _, artist := range previous.Artists {
 						if sourcecatalog.SameArtist(existing[i].Artists[j].Name, artist.Name) && existing[i].Artists[j].SourceMID == "" {
@@ -515,6 +522,7 @@ func mergeSearchRecordings(existing, incoming []netease.Track) []netease.Track {
 					}
 				}
 			}
+			fillSearchMetadata(&existing[i], song)
 			existing[i].Sources = refs
 			existing[i].Sources = searchTrackSources(existing[i])
 			for j := range existing[i].Artists {
@@ -535,4 +543,18 @@ func mergeSearchRecordings(existing, incoming []netease.Track) []netease.Track {
 		}
 	}
 	return hideSearchExcerpts(existing)
+}
+
+// fillSearchMetadata keeps the canonical track identity while retaining
+// album metadata supplied by another catalog when NetEase left it blank.
+func fillSearchMetadata(dst *netease.Track, src netease.Track) {
+	if dst.Album.Name == "" {
+		dst.Album.Name = src.Album.Name
+	}
+	if dst.Album.PicURL == "" {
+		dst.Album.PicURL = src.Album.PicURL
+	}
+	if dst.Duration <= 0 {
+		dst.Duration = src.Duration
+	}
 }

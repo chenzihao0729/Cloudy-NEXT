@@ -591,7 +591,7 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 				a.indexOrPlay(c, row, i+1, hovered && canPlay, p.text, p.faint)
 			})
 			if covers {
-				if tr.Album.PicURL == "" && a.route.page == pageSearch {
+				if (tr.Album.PicURL == "" || tr.Album.Name == "") && a.route.page == pageSearch {
 					a.fillSearchCover(*tr)
 				}
 				grown := float32(1)
@@ -618,7 +618,7 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 						explicitBadge(c, p.muted, p.bg, 13)
 					}
 					if a.route.page == pageSearch && a.isSearchOriginal(tr) {
-						originalBadge(c, p.muted)
+						originalBadge(c, p.accent)
 					}
 					if tr.RequiresVIP() {
 						songVIPTag(c, p.accent)
@@ -646,21 +646,25 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 			if wide {
 				// As quiet as the artists under the title, brightening only
 				// under its own pointer rather than with the whole song row.
-				clickable := !batch && tr.Album.Name != "" && (tr.Album.ID > 0 || tr.Source != nil)
-				album := ui.ButtonBase(c.Key("album")).Grow(2).Basis(0).MinWidth(0).Justify(ui.Start).FocusRing(false).Label(tr.Album.Name)
-				if clickable {
-					album.Cursor(ui.CursorPointer)
-				}
-				shade := p.muted.Alpha(0.85)
-				if album.Hovered() {
-					shade = p.text.Alpha(0.85)
-				}
-				album.Children(func() { ui.Text(c, tr.Album.Name).FontSize(12.5).TextColor(shade).SingleLine() })
-				if clickable && album.Clicked() {
-					if tr.Album.ID > 0 {
-						a.openPage(route{page: pageAlbum, id: tr.Album.ID})
-					} else if tr.Source != nil {
-						openSourceAlbum(a, *tr)
+				if tr.Album.Name == "" {
+					ui.Text(c, "未知专辑").Grow(2).Basis(0).MinWidth(0).FontSize(12.5).TextColor(p.faint).SingleLine()
+				} else {
+					clickable := !batch && (tr.Album.ID > 0 || tr.Source != nil)
+					album := ui.ButtonBase(c.Key("album")).Grow(2).Basis(0).MinWidth(0).Justify(ui.Start).FocusRing(false).Label(tr.Album.Name)
+					if clickable {
+						album.Cursor(ui.CursorPointer)
+					}
+					shade := p.muted.Alpha(0.85)
+					if album.Hovered() {
+						shade = p.text.Alpha(0.85)
+					}
+					album.Children(func() { ui.Text(c, tr.Album.Name).FontSize(12.5).TextColor(shade).SingleLine() })
+					if clickable && album.Clicked() {
+						if tr.Album.ID > 0 {
+							a.openPage(route{page: pageAlbum, id: tr.Album.ID})
+						} else if tr.Source != nil {
+							openSourceAlbum(a, *tr)
+						}
 					}
 				}
 			}

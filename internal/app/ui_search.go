@@ -115,7 +115,7 @@ func (a *app) moreResults(r route, d *searchData) {
 		res, err := searchResults(r.query, r.kind, searchLimit, offset)
 		n := res.Len()
 		var original int64
-		if err == nil && offset == 0 && r.kind == netease.SearchSongs && r.platform == "" {
+		if err == nil && offset == 0 && searchUsesOriginal(r) {
 			res.Songs, original = originalFirst(res.Songs)
 		}
 		a.post(func() {
@@ -135,6 +135,12 @@ func (a *app) moreResults(r route, d *searchData) {
 			d.page.loaded, d.page.more = true, n > 0 && d.res.Len()-d.extra < d.res.Total
 		})
 	}()
+}
+
+// searchUsesOriginal reports whether a song search has NetEase origin data
+// that Cloudy can use to put the original first and mark it.
+func searchUsesOriginal(r route) bool {
+	return r.kind == netease.SearchSongs && (r.platform == "" || r.platform == "wy")
 }
 
 // originalFirst puts first among a search's songs the one most of the

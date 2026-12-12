@@ -66,6 +66,30 @@ func Search(ctx context.Context, platform, query string, limit int) ([]Song, err
 	return searcher.Search(ctx, query, limit)
 }
 
+// SearchMetadata looks up metadata for the exact provider track already
+// attached to a result. It never accepts a same-title substitute.
+func SearchMetadata(ctx context.Context, track netease.Track) (Song, bool) {
+	if track.Source == nil || track.Source.Platform == "" || track.Source.ID == "" {
+		return Song{}, false
+	}
+	queries := []string{strings.TrimSpace(track.Name + " " + track.ArtistNames())}
+	if base := SearchTitle(track.Name); base != "" && base != track.Name {
+		queries = append(queries, strings.TrimSpace(base+" "+track.ArtistNames()))
+	}
+	for _, query := range queries {
+		rows, err := Search(ctx, track.Source.Platform, query, 20)
+		if err != nil {
+			continue
+		}
+		for _, row := range rows {
+			if row.ID == track.Source.ID && (track.Source.Hash == "" || row.Hash == track.Source.Hash) {
+				return row, true
+			}
+		}
+	}
+	return Song{}, false
+}
+
 func Match(track netease.Track, songs []Song) (Song, bool) {
 	if strings.TrimSpace(track.Name) == "" || len(track.Artists) == 0 {
 		return Song{}, false

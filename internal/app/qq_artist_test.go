@@ -168,6 +168,32 @@ func TestSearchSourceAlbumKeepsProvider(t *testing.T) {
 	}
 }
 
+// An unknown-album placeholder is shown in all search modes and is not clickable.
+func TestSearchUnknownAlbumPlaceholderIsNotClickable(t *testing.T) {
+	for _, test := range []struct{ name, platform string }{{"aggregate", ""}, {"migu", "mg"}} {
+		t.Run(test.name, func(t *testing.T) {
+			a := newTestApp()
+			a.settings = defaultSettings()
+			a.route = route{page: pageSearch, query: "歌曲", platform: test.platform}
+			song := providerTrack("mg", sourcecatalog.Song{ID: "song", Name: "歌曲", Artists: []string{"歌手"}})
+			tt := ui.NewTester(func(c *ui.Context) {
+				a.pal = paletteFor(c.Theme())
+				a.trackRows(c, []netease.Track{song}, true, func(*ui.Context) {})
+			}, 1200, 800)
+			tt.Frame()
+			cell, ok := tt.Find("未知专辑")
+			if !ok {
+				t.Fatal("missing-album placeholder is not shown")
+			}
+			tt.ClickAt(cell.X+cell.W/2, cell.Y+cell.H/2)
+			tt.Frame()
+			if a.route.page != pageSearch {
+				t.Fatalf("placeholder opened a page: %+v", a.route)
+			}
+		})
+	}
+}
+
 // Selecting an album opens its in-app page and preserves the artist route.
 func TestQQArtistAlbumNavigation(t *testing.T) {
 	a := newTestApp()

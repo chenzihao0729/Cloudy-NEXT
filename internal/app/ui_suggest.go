@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -345,6 +346,10 @@ func (a *app) searchPlatformPicker(c *ui.Context) bool {
 	}
 	if before == a.searchPlatform {
 		return open
+	}
+	a.settings.SearchPlatform = a.searchPlatform
+	if err := a.settings.save(); err != nil {
+		log.Printf("save search platform: %v", err)
 	}
 	if a.route.page == pageSearch {
 		r := a.route

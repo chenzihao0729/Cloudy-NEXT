@@ -543,6 +543,7 @@ func Run() error {
 	a.useUpdater()
 	mygo.App.WhenReady(func() {
 		a.settings = loadSettings()
+		a.searchPlatform = a.settings.SearchPlatform
 		a.loadSourcePlugin()
 		if isolatedProfile {
 			a.settings.GlobalKeys = false

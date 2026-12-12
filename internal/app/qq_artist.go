@@ -201,6 +201,10 @@ func (a *app) qqArtistPage(c *ui.Context) {
 				ui.Text(c, text).TextColor(a.pal.text).Margin(16, 0)
 				return
 			}
+			if len(d.profile.albums) == 0 {
+				ui.Text(c, "暂无专辑").TextColor(a.pal.muted).Margin(16, 0)
+				return
+			}
 			ui.Grid(c).Columns(a.columns(c, 156)).GapX(20).GapY(28).Children(func() {
 				for _, album := range d.profile.albums {
 					album := album

@@ -35,23 +35,22 @@ func (a *app) introLine(c *ui.Context, title, text string, artist int64) {
 	if text == "" {
 		return
 	}
-	b := ui.ButtonBase(c.Key("intro-line")).Gap(8).AlignItems(ui.End).Justify(ui.Start).FocusRing(false).
-		Label(title).Tooltip("查看全部").Margin(2, 0, 0, 0)
-	b.Children(func() {
+	ui.Row(c.Key("intro-line")).Gap(8).AlignItems(ui.End).Margin(2, 0, 0, 0).Children(func() {
 		ui.Text(c, strings.Join(strings.Fields(text), " ")).FontSize(12.5).TextColor(p.muted).MaxLines(2).LineHeight(1.45).
 			Grow(1).Shrink(1).MinWidth(0)
+		b := ui.ButtonBase(c.Key("intro-all")).Gap(2).AlignItems(ui.Center).Shrink(0).FocusRing(false).Label("查看全部").Tooltip("查看全部")
 		ink := p.muted
 		if b.Hovered() {
 			ink = p.text
 		}
-		ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
+		b.Children(func() {
 			ui.Text(c, "全部").FontSize(12).FontWeight(600).TextColor(ink)
 			ui.Icon(c, iconForward).Size(12, 12).TextColor(ink)
 		})
+		if b.Clicked() {
+			a.openIntro(title, text, artist)
+		}
 	})
-	if b.Clicked() {
-		a.openIntro(title, text, artist)
-	}
 }
 
 func (a *app) openIntro(title, text string, artist int64) {

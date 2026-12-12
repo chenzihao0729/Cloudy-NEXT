@@ -48,6 +48,27 @@ func TestSearchMergePrefersNetEaseIdentity(t *testing.T) {
 	}
 }
 
+// Merging a NetEase row with a missing album or cover keeps the provider's metadata.
+func TestSearchMergeKeepsProviderMetadata(t *testing.T) {
+	provider := providerTrack("kg", sourcecatalog.Song{ID: "kg", Name: "歌曲", Artists: []string{"歌手"}, Album: "平台专辑", Duration: 200 * time.Second, CoverURL: "https://kg.test/cover.jpg"})
+	wy := netease.Track{ID: 123, Name: "歌曲", Artists: []netease.Artist{{Name: "歌手"}}, Duration: 200000}
+	for _, incoming := range [][]netease.Track{{provider, wy}, {wy, provider}} {
+		rows := mergeSearchRecordings(nil, incoming)
+		if len(rows) != 1 || rows[0].ID != wy.ID || rows[0].Album.Name != "平台专辑" || rows[0].Album.PicURL != "https://kg.test/cover.jpg" {
+			t.Fatalf("provider metadata was lost: %+v", rows)
+		}
+	}
+}
+
+// A missing album on one provider does not block a same-duration metadata merge.
+func TestSearchMergeAllowsMissingAlbum(t *testing.T) {
+	kg := providerTrack("kg", sourcecatalog.Song{ID: "kg", Name: "歌曲", Artists: []string{"歌手"}, Album: "平台专辑", Duration: 200 * time.Second})
+	wy := netease.Track{ID: 123, Name: "歌曲", Artists: []netease.Artist{{Name: "歌手"}}, Duration: 200000}
+	if rows := mergeSearchRecordings(nil, []netease.Track{wy, kg}); len(rows) != 1 || rows[0].Album.Name != "平台专辑" {
+		t.Fatalf("missing album blocked merge: %+v", rows)
+	}
+}
+
 // Duplicate recordings merge across pages while different lengths and editions remain separate.
 func TestSearchRecordingMerge(t *testing.T) {
 	song := sourcecatalog.Song{ID: "qq", Name: "最近还好吗", Artists: []string{"S.H.E"}, Album: "电视原声带", Duration: 239 * time.Second}

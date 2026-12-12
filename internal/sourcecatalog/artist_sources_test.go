@@ -115,7 +115,7 @@ func TestMiguArtistCatalog(t *testing.T) {
 		case strings.Contains(r.URL.Path, "/singer/index/"):
 			body = `{"code":"000000","data":{"contents":[{"view":"ZJ-Singer-Intro-Scroll","contents":[{"view":"ZJ-Singer-Intro-Item","txt2":"咪咕简介"}]}]}}`
 		case strings.Contains(r.URL.Path, "/singer/album/"):
-			body = `{"code":"000000","data":{"contents":[{"view":"ZJ-Album-Item","resId":"7949","img":"/album.webp","txt":"七里香","txt3":"2004-08-03"}]}}`
+			body = `{"code":"000000","data":{"contents":[{"view":"ZJ-Album-Scroll","contents":[{"view":"ZJ-Album-Item","resId":"7949","img":"/album.webp","txt":"七里香","txt3":"2004-08-03"}]}]}}`
 		case strings.Contains(r.URL.Path, "/singer/song/"):
 			if r.URL.Query().Get("pageNo") != expectedSongPage {
 				t.Fatalf("Migu song page = %q, want %q", r.URL.Query().Get("pageNo"), expectedSongPage)

@@ -15,10 +15,12 @@ import (
 )
 
 var findSearchCover = sourcecatalog.Cover
+var findSearchMetadata = sourcecatalog.SearchMetadata
 
 type savedSearchCover struct {
-	URL string
-	At  time.Time
+	URL   string
+	Album string
+	At    time.Time
 }
 
 func searchCoverCachePath(track netease.Track) string {
@@ -62,11 +64,22 @@ func (a *app) fillSearchCover(track netease.Track) {
 		if b, err := os.ReadFile(path); err == nil {
 			_ = json.Unmarshal(b, &cached)
 		}
-		cover := cached.URL
-		if cached.At.IsZero() || time.Since(cached.At) > 7*24*time.Hour {
-			cover, _ = findSearchCover(ctx, track)
-			if ctx.Err() == nil && cover != "" && path != "" {
-				if b, err := json.Marshal(savedSearchCover{URL: cover, At: time.Now()}); err == nil {
+		meta := cached
+		if cached.At.IsZero() || time.Since(cached.At) > 7*24*time.Hour || cached.URL == "" || cached.Album == "" {
+			if song, ok := findSearchMetadata(ctx, track); ok {
+				if meta.URL == "" {
+					meta.URL = song.CoverURL
+				}
+				if meta.Album == "" {
+					meta.Album = song.Album
+				}
+			}
+			if meta.URL == "" {
+				meta.URL, _ = findSearchCover(ctx, track)
+			}
+			meta.At = time.Now()
+			if ctx.Err() == nil && (meta.URL != "" || meta.Album != "") && path != "" {
+				if b, err := json.Marshal(meta); err == nil {
 					if os.MkdirAll(filepath.Dir(path), 0700) == nil {
 						_ = writeFileAtomic(path, b, 0600)
 					}
@@ -78,13 +91,19 @@ func (a *app) fillSearchCover(track netease.Track) {
 				return
 			}
 			delete(m.coverBusy, track.ID)
-			if cover == "" {
+			if meta.URL == "" && meta.Album == "" {
 				m.coverRetry[track.ID] = time.Now().Add(time.Minute)
 				return
 			}
 			for i := range d.res.Songs {
-				if d.res.Songs[i].ID == track.ID && d.res.Songs[i].Album.PicURL == "" {
-					d.res.Songs[i].Album.PicURL = cover
+				if d.res.Songs[i].ID != track.ID {
+					continue
+				}
+				if d.res.Songs[i].Album.Name == "" {
+					d.res.Songs[i].Album.Name = meta.Album
+				}
+				if d.res.Songs[i].Album.PicURL == "" {
+					d.res.Songs[i].Album.PicURL = meta.URL
 				}
 			}
 		})

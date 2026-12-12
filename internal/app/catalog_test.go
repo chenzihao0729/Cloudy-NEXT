@@ -174,6 +174,9 @@ func TestNetEaseScopedSearchBypassesAggregation(t *testing.T) {
 	if got := wait(t, asked, "the NetEase search"); got != (searchRequest{"故人泪", netease.SearchSongs, 0}) {
 		t.Fatalf("searched %+v", got)
 	}
+	if !searchUsesOriginal(r) {
+		t.Fatal("NetEase-scoped song search did not enable original handling")
+	}
 }
 
 // A search before, from the empty field's popup, searches again, clicked
@@ -302,6 +305,21 @@ func TestClosingSearchPlatformPickerDoesNotReopenHistory(t *testing.T) {
 	tt.Frame()
 	if !a.suggestOpen {
 		t.Fatalf("an explicit search-field click did not reopen history: platformOpen=%v focus=%q focused=%v open=%v", a.platformOpen, a.searchFocus, tt.Focused("搜索"), a.suggestOpen)
+	}
+}
+
+// The selected search source survives loading the settings file.
+func TestSearchPlatformChoicePersists(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
+	a.searchPlatform = "tx"
+	a.settings.SearchPlatform = a.searchPlatform
+	if err := a.settings.save(); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadSettingsFrom(a.settings.path).SearchPlatform; got != "tx" {
+		t.Fatalf("saved search platform %q, want tx", got)
 	}
 }
 

@@ -17,8 +17,8 @@ func explicitBadge(c *ui.Context, ink, under ui.Color, size float32) ui.Element 
 // its songs (#484). Outlined, as VIP is, in the muted ink: a fact, not a
 // warning.
 func originalBadge(c *ui.Context, ink ui.Color) ui.Element {
-	return ui.Box(c.Key("original-song")).Shrink(0).Padding(0, 4).Radius(3).Border(1, ink.Alpha(0.5)).
+	return ui.Row(c).Height(16).Padding(0, 4).Shrink(0).Center().Radius(3).Border(1, ink.Alpha(0.5)).
 		Label("原唱").Tooltip("搜到的翻唱大多翻自这首").Children(func() {
-		ui.Text(c, "原唱").FontSize(9).FontWeight(800).TextColor(ink).SingleLine()
+		ui.Text(c, "原唱").FontSize(9).FontWeight(800).LineHeight(1).TextColor(ink).SingleLine()
 	})
 }

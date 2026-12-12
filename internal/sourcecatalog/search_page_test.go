@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"netease-music-mygo/internal/netease"
 )
 
 // Kuwo's nonstandard quoted strings are decoded as data without executing response code.
@@ -151,6 +153,24 @@ func TestSearchProviderPageAndDuration(t *testing.T) {
 	}
 	if got := parseDuration("03:24"); got != 204*time.Second {
 		t.Fatalf("duration: %v", got)
+	}
+}
+
+// Metadata lookup only returns the exact external song ID, not a same-title result.
+func TestSearchMetadataRequiresExactProviderID(t *testing.T) {
+	old := client
+	client = &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+		body := `{"status":1,"data":{"info":[{"hash":"wanted-hash","audio_id":123,"songname":"晴天","singername":"周杰伦","album_name":"叶惠美","duration":269,"trans_param":{"union_cover":"http://img.test/{size}/cover.jpg"}}]}}`
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+	})}
+	defer func() { client = old }()
+	track := netease.Track{Name: "晴天", Artists: []netease.Artist{{Name: "周杰伦"}}, Source: &netease.SourceTrack{Platform: "kg", ID: "999", Hash: "wanted-hash"}}
+	if _, ok := SearchMetadata(context.Background(), track); ok {
+		t.Fatal("metadata from a different provider song ID was accepted")
+	}
+	track.Source.ID = "123"
+	if song, ok := SearchMetadata(context.Background(), track); !ok || song.Album != "叶惠美" || song.CoverURL != "https://img.test/400/cover.jpg" {
+		t.Fatalf("exact provider metadata = %+v, found=%v", song, ok)
 	}
 }
 
