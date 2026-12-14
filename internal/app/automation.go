@@ -186,6 +186,8 @@ type automationState struct {
 	Track           *automationTrack   `json:"track,omitempty"`
 	Queue           []automationTrack  `json:"queue"`
 	QueueCount      int                `json:"queue_count"`
+	SearchResults   []automationTrack  `json:"search_results,omitempty"`
+	Playlist        string             `json:"playlist,omitempty"`
 	PlaybackError   string             `json:"playback_error,omitempty"`
 	Windows         []automationWindow `json:"windows"`
 	// Output is the format the audio output plays in while it is open.
@@ -219,7 +221,11 @@ var automationPages = [...]string{
 // automate answers a request of the MCP server. It runs off the main
 // thread: input waits between its presses and releases for frames to draw.
 func (a *app) automate(req automationRequest) (resp automationResponse, err error) {
+	// Commands that fetch from NetEase or the disk do so here, off the
+	// main thread, and are carried out by the socket below.
 	var tracks []netease.Track
+	var found []automationTrack
+	var playlist string
 	if req.Action == "play_files" {
 		if len(req.Paths) == 0 || len(req.Paths) > 32 {
 			return resp, errors.New("provide 1 to 32 absolute paths to local audio files")
@@ -236,6 +242,35 @@ func (a *app) automate(req automationRequest) (resp automationResponse, err erro
 		tracks, skipped = droppedTracks(req.Paths, "")
 		if skipped != 0 || len(tracks) != len(req.Paths) {
 			return resp, errors.New("one or more paths are not supported audio files")
+		}
+	} else if req.Action == "search" {
+		q, limit, err := automationSearchArgs(req.Query, req.Args)
+		if err != nil {
+			return resp, err
+		}
+		songs, err := netease.Search(q, limit)
+		if err != nil {
+			return resp, fmt.Errorf("search failed: %w", err)
+		}
+		found = make([]automationTrack, 0, len(songs))
+		for _, tr := range songs {
+			found = append(found, describeAutomationTrack(tr))
+		}
+	} else if req.Action == "play_song" {
+		if req.ID <= 0 {
+			return resp, errors.New("play_song requires a positive id")
+		}
+		songs, err := netease.SongDetails([]int64{req.ID})
+		if err != nil {
+			return resp, fmt.Errorf("song lookup failed: %w", err)
+		}
+		if len(songs) == 0 {
+			return resp, fmt.Errorf("song %d not found", req.ID)
+		}
+		tracks = songs[:1]
+	} else if req.Action == "play_playlist" {
+		if tracks, playlist, err = a.automationPlaylist(req); err != nil {
+			return resp, err
 		}
 	}
 	var capture, uiWin *mygo.Window
@@ -263,6 +298,14 @@ func (a *app) automate(req automationRequest) (resp automationResponse, err erro
 		case "play_files":
 			a.playList(tracks, false)
 			err = nil
+		case "play_playlist":
+			a.playList(tracks, automationBoolArg(req.Args, "shuffle"))
+			err = nil
+		case "play_song":
+			a.pl.PlayNow(tracks[0])
+			err = nil
+		case "search":
+			err = nil
 		case "ui":
 			// The input itself goes off the main thread (below): it waits
 			// between presses, moves and releases for frames to draw.
@@ -275,6 +318,7 @@ func (a *app) automate(req automationRequest) (resp automationResponse, err erro
 		}
 		if err == nil {
 			state := a.automationState()
+			state.SearchResults, state.Playlist = found, playlist
 			resp.State = &state
 		}
 	})
@@ -485,6 +529,14 @@ func automationRoute(page string, id int64, query string) (route, error) {
 	return route{}, fmt.Errorf("unknown Cloudy page %q", page)
 }
 
+func describeAutomationTrack(tr netease.Track) automationTrack {
+	var artists []string
+	for _, artist := range tr.Artists {
+		artists = append(artists, artist.Name)
+	}
+	return automationTrack{ID: tr.ID, Name: tr.Name, Artist: strings.Join(artists, " / "), Duration: tr.Duration, Local: tr.LocalPath != ""}
+}
+
 func (a *app) automationState() automationState {
 	page := "unknown"
 	if a.route.page >= 0 && int(a.route.page) < len(automationPages) {
@@ -510,21 +562,14 @@ func (a *app) automationState() automationState {
 			out.Output.Shared = f.Shared.Error()
 		}
 	}
-	describe := func(tr netease.Track) automationTrack {
-		var artists []string
-		for _, artist := range tr.Artists {
-			artists = append(artists, artist.Name)
-		}
-		return automationTrack{ID: tr.ID, Name: tr.Name, Artist: strings.Join(artists, " / "), Duration: tr.Duration, Local: tr.LocalPath != ""}
-	}
 	if track := a.pl.Current(); track != nil {
-		current := describe(*track)
+		current := describeAutomationTrack(*track)
 		out.Track = &current
 		out.CanLike = a.automationCanLike(track)
 		out.Liked = out.CanLike && a.isLiked(track)
 	}
 	for _, track := range queue[:min(len(queue), 100)] {
-		out.Queue = append(out.Queue, describe(track))
+		out.Queue = append(out.Queue, describeAutomationTrack(track))
 	}
 	for _, name := range []string{"main", "mini", "lyrics"} {
 		if w, err := a.automationWindow(name); err == nil {
@@ -538,4 +583,110 @@ func (a *app) automationState() automationState {
 		out.Windows = append(out.Windows, automationWindow{Name: "mini-panel", Title: w.Title(), Width: x, Height: y, Visible: w.IsVisible(), Minimized: w.IsMinimized()})
 	}
 	return out
+}
+
+func automationSearchArgs(query string, args map[string]any) (string, int, error) {
+	q := strings.TrimSpace(query)
+	if q == "" || len(q) > 512 {
+		return "", 0, errors.New("search requires a query up to 512 UTF-8 bytes")
+	}
+	limit := 10
+	if args != nil {
+		switch v := args["limit"].(type) {
+		case float64:
+			if v > 0 {
+				limit = int(v)
+			}
+		case int:
+			if v > 0 {
+				limit = v
+			}
+		}
+	}
+	if limit > 30 {
+		limit = 30
+	}
+	return q, limit, nil
+}
+
+func automationBoolArg(args map[string]any, key string) bool {
+	if args == nil {
+		return false
+	}
+	v, _ := args[key].(bool)
+	return v
+}
+
+// automationPlaylist fetches the playlist play_playlist names: by id, or
+// by a query that names one of the user's own or saved playlists. A query
+// that names none of them, or several, plays nothing: the error lists
+// playlists to pass back by id, so a stranger's playlist never replaces
+// the queue on a guess.
+func (a *app) automationPlaylist(req automationRequest) ([]netease.Track, string, error) {
+	id := req.ID
+	if id <= 0 {
+		q := strings.TrimSpace(req.Query)
+		if q == "" || len(q) > 512 {
+			return nil, "", errors.New("play_playlist requires a positive id or a query up to 512 UTF-8 bytes")
+		}
+		var uid int64
+		var lists []netease.Playlist
+		mygo.RunOnMain(func() {
+			if a.profile != nil {
+				uid = a.profile.UserID
+			}
+			lists = append(append(lists, a.mine...), a.saved...)
+		})
+		if len(lists) == 0 && uid > 0 {
+			if made, saved, err := netease.UserPlaylists(uid); err == nil {
+				lists = append(append(lists, made...), saved...)
+			}
+		}
+		matches := matchUserPlaylists(lists, q)
+		if len(matches) != 1 {
+			if len(matches) == 0 {
+				sr, err := netease.SearchPage(q, netease.SearchPlaylists, 5, 0)
+				if err != nil {
+					return nil, "", fmt.Errorf("playlist search failed: %w", err)
+				}
+				matches = sr.Playlists
+			}
+			if len(matches) == 0 {
+				return nil, "", fmt.Errorf("no playlists found for %q", q)
+			}
+			var names []string
+			for _, pl := range matches[:min(len(matches), 8)] {
+				names = append(names, fmt.Sprintf("%d %q", pl.ID, pl.Name))
+			}
+			return nil, "", fmt.Errorf("%q names no single playlist of the user's; pass one of these as id: %s", q, strings.Join(names, ", "))
+		}
+		id = matches[0].ID
+	}
+	detail, err := netease.PlaylistDetail(id)
+	if err != nil {
+		return nil, "", fmt.Errorf("playlist lookup failed: %w", err)
+	}
+	if len(detail.Tracks) == 0 {
+		return nil, "", fmt.Errorf("playlist %d has no tracks", id)
+	}
+	return detail.Tracks, detail.Name, nil
+}
+
+// matchUserPlaylists returns the playlists named query, ignoring case, or
+// if none is, those whose names hold it.
+func matchUserPlaylists(lists []netease.Playlist, query string) []netease.Playlist {
+	var exact, partial []netease.Playlist
+	ql := strings.ToLower(query)
+	for _, pl := range lists {
+		switch {
+		case strings.EqualFold(pl.Name, query):
+			exact = append(exact, pl)
+		case strings.Contains(strings.ToLower(pl.Name), ql):
+			partial = append(partial, pl)
+		}
+	}
+	if len(exact) > 0 {
+		return exact
+	}
+	return partial
 }
