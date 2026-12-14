@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,6 +16,7 @@ import (
 	"github.com/egoist/mygo/audio"
 
 	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/player"
 	"netease-music-mygo/internal/recognition"
 )
 
@@ -178,6 +180,9 @@ type automationState struct {
 	PositionMS      int64              `json:"position_ms"`
 	DurationMS      int64              `json:"duration_ms"`
 	Volume          float64            `json:"volume"`
+	PlayMode        string             `json:"play_mode"`
+	CanLike         bool               `json:"can_like"`
+	Liked           bool               `json:"liked"`
 	Track           *automationTrack   `json:"track,omitempty"`
 	Queue           []automationTrack  `json:"queue"`
 	QueueCount      int                `json:"queue_count"`
@@ -198,6 +203,10 @@ type automationOutput struct {
 	Channels  int    `json:"channels"`
 	Exclusive bool   `json:"exclusive"`
 	Shared    string `json:"shared,omitempty"`
+}
+
+var automationPlayModes = [...]string{
+	player.ModeOrder: "order", player.ModeLoop: "loop", player.ModeOne: "one", player.ModeShuffle: "shuffle",
 }
 
 var automationPages = [...]string{
@@ -311,6 +320,12 @@ func (a *app) automationWindow(name string) (*mygo.Window, error) {
 	return w, nil
 }
 
+// A background heart needs a signed-in account and a NetEase ID to
+// check against the caller's track, even for a song played from disk.
+func (a *app) automationCanLike(tr *netease.Track) bool {
+	return a.profile != nil && tr != nil && tr.ID > 0
+}
+
 func (a *app) automationAction(req automationRequest) error {
 	switch req.Action {
 	case "navigate":
@@ -377,6 +392,27 @@ func (a *app) automationAction(req automationRequest) error {
 		a.pl.Next()
 	case "previous":
 		a.pl.Prev()
+	case "set_liked":
+		tr := a.pl.Current()
+		if req.Enabled == nil || req.ID <= 0 {
+			return errors.New("set_liked requires enabled and the current track's positive id")
+		}
+		if !a.automationCanLike(tr) {
+			return errors.New("set_liked needs a signed-in account and a current NetEase track")
+		}
+		if req.ID != tr.ID {
+			return errors.New("set_liked id does not match the current track")
+		}
+		if a.isLiked(tr) != *req.Enabled {
+			a.toggleLike(tr)
+		}
+	case "set_play_mode":
+		name, _ := req.Args["mode"].(string)
+		mode := slices.Index(automationPlayModes[:], name)
+		if mode < 0 {
+			return errors.New("set_play_mode requires args.mode: order, loop, one or shuffle")
+		}
+		a.pl.SetMode(player.PlayMode(mode))
 	case "play_queue_item":
 		if req.Index == nil || *req.Index < 0 || *req.Index >= len(a.pl.Queue()) {
 			return errors.New("queue index is outside the current queue")
@@ -461,6 +497,7 @@ func (a *app) automationState() automationState {
 		Settings:       a.settingsView.open, QueueOpen: a.nowPlaying && a.npPane == paneQueue, SignedIn: a.profile != nil,
 		SongRecognition: a.songRecognition.open, Recognizing: a.songRecognition.cancel != nil,
 		Playing: a.pl.Playing(), Loading: a.pl.Loading(), Ready: a.pl.Ready(),
+		PlayMode:   automationPlayModes[a.pl.Mode()],
 		PositionMS: a.pl.Position().Milliseconds(), DurationMS: a.pl.Duration().Milliseconds(),
 		Volume: a.volume, PlaybackError: a.pl.Err(), Transition: a.pl.LastJoin(), QueueCount: len(queue), Queue: make([]automationTrack, 0, min(len(queue), 100)),
 	}
@@ -483,6 +520,8 @@ func (a *app) automationState() automationState {
 	if track := a.pl.Current(); track != nil {
 		current := describe(*track)
 		out.Track = &current
+		out.CanLike = a.automationCanLike(track)
+		out.Liked = out.CanLike && a.isLiked(track)
 	}
 	for _, track := range queue[:min(len(queue), 100)] {
 		out.Queue = append(out.Queue, describe(track))
