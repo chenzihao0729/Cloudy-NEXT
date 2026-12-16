@@ -493,8 +493,11 @@ func (a *app) analysisPane(c *ui.Context, tr *netease.Track, art *artwork, accen
 	bmp := bitmap(art)
 	S := func(v float32) float32 { return v * s }
 	// The progress's row: the buttons, the time, the bar, the time.
-	const ctlW = 150
+	// The time starts after the transport's full hit areas, with room between
+	// the next button and the clock even when the composition is scaled down.
+	const ctlW = 190
 	barX := float32(anTextX + ctlW + 58)
+	const controlY = float32(262) // relative to the info card
 	ui.Box(c.Key("an")).Absolute().Left(x0).Top(y0).Width(S(W)).Height(S(tall)).Children(func() {
 		// The top card, the record half out of its sleeve over it, the cover.
 		info := ui.Box(c.Key("an-info")).Absolute().Left(0).Top(S(anInfoY)).Width(S(W)).Height(S(anInfoH))
@@ -506,8 +509,11 @@ func (a *app) analysisPane(c *ui.Context, tr *netease.Track, art *artwork, accen
 			}
 			// The times either side of the progress, and the little
 			// spectrum under it.
-			ty := r.Y + S(262) - S(9)
 			t := ui.Span{Text: clock(pl.Position()), Size: max(13*fl, S(13)), Weight: 500, Color: white.Alpha(0.6), Features: "tnum"}
+			_, timeH := p.MeasureText(S(80), t)
+			// RichText's line box is centered here; its visible numerals sit
+			// lower, so raise both clocks to center their glyphs on the track.
+			ty := r.Y + S(controlY) - timeH/2 - 2.5*s
 			p.RichText(r.X+S(anTextX+ctlW), ty, S(80), t)
 			t.Text = clock(pl.Duration())
 			tw, _ := p.MeasureText(S(80), t)
@@ -559,7 +565,7 @@ func (a *app) analysisPane(c *ui.Context, tr *netease.Track, art *artwork, accen
 		})
 		// What plays.
 		ui.Box(c.Key("an-whats")).Absolute().Left(S(anTextX)).Top(S(anInfoY + 46)).Width(S(textW)).Children(func() {
-			ui.Column(c.Key(anWhatKey{id})).Transition(ui.ElementTransition{Animation: &anTextSwap, Enter: textIn, Exit: &ui.Motion{}}).Width(S(textW)).Gap(S(6)).Children(func() {
+			ui.Column(c.Key(anWhatKey{id})).Transition(ui.ElementTransition{Animation: &anTextSwap, Enter: textIn, Exit: &ui.Motion{}}).Width(S(textW)).Gap(S(12)).Children(func() {
 				ui.Row(c).Gap(S(8)).AlignItems(ui.Center).Children(func() {
 					ui.Box(c).Width(S(12)).Height(S(12)).Draw(func(p *ui.Painter, r ui.Rect) {
 						// Three bars, the mark of something playing.
@@ -579,17 +585,14 @@ func (a *app) analysisPane(c *ui.Context, tr *netease.Track, art *artwork, accen
 				})
 				ui.Text(c, tr.Name).FontSize(S(40)).FontWeight(800).SingleLine().Margin(S(14), 0, S(4), 0)
 				a.artistLinks(c, tr, white.Alpha(0.85), white).FontSize(S(22)).SingleLine()
-				if tr.Album.Name != "" {
-					ui.Text(c, tr.Album.Name).FontSize(S(16)).TextColor(white.Alpha(0.5)).SingleLine()
-				}
 			})
 		})
-		// The buttons: the song before, play, the next. Calm, they fade, as
-		// Now Playing's controls do; the progress stays.
+		// The buttons: the song before, play, the next. These stay visible
+		// while the rest of Now Playing settles.
 		// No wider than the room left of the time: larger, the buttons ran
 		// over it (#98).
 		icon := min(max(25*fl, S(25)), S(ctlW)/3.6)
-		npFade(ui.Row(c.Key("an-transport")), npCalmFade(calm)).Absolute().Left(S(anTextX - 8)).Top(S(anInfoY+262) - icon).Height(2 * icon).
+		ui.Row(c.Key("an-transport")).Absolute().Left(S(anTextX - 8)).Top(S(anInfoY+controlY) - icon).Height(2 * icon).
 			Gap(S(2)).AlignItems(ui.Center).Children(func() {
 			if iconButton(c.Key("an-prev"), iconPrev, icon*0.85, white.Alpha(0.85), "上一首").Clicked() {
 				pl.Prev()
@@ -603,7 +606,10 @@ func (a *app) analysisPane(c *ui.Context, tr *netease.Track, art *artwork, accen
 		})
 		// Where it is: a bar to seek on, between the times painted on the
 		// card.
-		ui.Box(c.Key("an-progress")).Absolute().Left(S(barX)).Top(S(anInfoY + 262 - 8)).Width(S(anTextX+textW-58) - S(barX)).Height(S(16)).Children(func() {
+		// scrubber adds a 6 DIP hit margin above and below its painted track.
+		// Its track sits 1.5 DIP below the element's top, so place the element
+		// from that offset to put the visible track on the transport centerline.
+		ui.Box(c.Key("an-progress")).Absolute().Left(S(barX)).Top(S(anInfoY + controlY - 1.5)).Width(S(anTextX+textW-58) - S(barX)).Height(S(16)).Children(func() {
 			a.scrubber(c.Key("an-scrub"), &a.anScrub, white.Alpha(0.2), accent, S(3), ui.Transparent)
 		})
 		// The analysis.
@@ -688,8 +694,8 @@ func (v *anView) record(p *ui.Painter, r ui.Rect, bmp *ui.Bitmap, playing, going
 			if abs32(to-v.spin) < 0.002 {
 				v.spin = to
 			}
-			// A turn every 1.8 s at speed, as a record at 33⅓.
-			v.turn = math.Mod(v.turn+float64(dt*200*v.spin), 360)
+			// A turn every 6.5 s at speed.
+			v.turn = math.Mod(v.turn+float64(dt*(360.0/6.5)*v.spin), 360)
 		}
 		moving = v.spin > 0
 		if !v.outAt.IsZero() {
@@ -1264,13 +1270,16 @@ func (a *app) anSource(p *ui.Painter, r ui.Rect, s float32) {
 			break
 		}
 		total += gap + tw + 16*s
-		spans, ws, th = append(spans, sp), append(ws, tw+16*s), h
+		spans, ws, th = append(spans, sp), append(ws, tw+16*s), max(th, h)
 	}
 	x := r.X + r.W - total
 	for i, sp := range spans {
 		b := ui.Rect{X: x, Y: r.Y + (r.H-th-8*s)/2, W: ws[i], H: th + 8*s}
 		p.Fill(b, white.Alpha(0.1), 6*s)
-		p.RichText(b.X+8*s, b.Y+4*s, r.W, sp)
+		textW, textH := p.MeasureText(0, sp)
+		// Optical glyph bounds sit below the line-box center in these compact
+		// chips, so bias the measured line up slightly.
+		p.RichText(b.X+(b.W-textW)/2, b.Y+(b.H-textH)/2-1.5*s, b.W-16*s, sp)
 		x += b.W + gap
 	}
 }
